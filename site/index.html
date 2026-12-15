@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 rx=%273%27 fill=%27%232f6fd0%27/%3E%3Cpath d=%27M3 12l3-4 3 2 4-6%27 stroke=%27white%27 stroke-width=%271.6%27 fill=%27none%27/%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slovak 3rd-pillar pension funds – performance comparison</title>
+<meta name="description" content="Interactive comparison of Slovak supplementary (3rd-pillar) pension funds, built from ADDS weekly reports. Updated weekly.">
+<script src="vendor/d3.min.js"></script>
+<style>
+:root {
+  --color-fg: #1d1d1b; --color-fg-muted: #6b6a65; --color-bg: #faf9f6; --color-panel: #ffffff; --color-border-line: #e3e1da;
+  --color-ok: #1f8a4c; --color-warn: #b7791f; --color-bad: #c8402f;
+  --font-anthropic-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-anthropic-serif: Georgia, "Times New Roman", serif;
+  --cds-font-size-caption: 12px; --cds-font-size-body: 14px; --cds-font-size-heading: 17px; --cds-font-size-title: 30px; --cds-font-weight-medium: 600;
+  --cds-gap-xs: 4px; --cds-gap-sm: 8px; --cds-gap-md: 14px; --cds-gap-lg: 22px; --cds-gap-xl: 32px;
+  --cds-pad-xs: 6px; --cds-pad-sm: 8px; --cds-pad-md: 12px; --cds-pad-lg: 18px; --cds-pad-xl: 28px; --cds-radius: 10px;
+  --cds-chart-grid: #ecebe6; --cds-chart-axis: #b9b7ae; --cds-chart-reference: #8f8d85; --cds-text-secondary: #6b6a65;
+  --cds-surface-popover: #ffffff; --cds-border: #dcdad2; --cds-shadow-popover: 0 6px 20px rgba(0,0,0,.12);
+  --c1: #2f6fd0; --c2: #e07b2a; --c3: #1f9a6b; --c4: #8b5bd6; --c5: #d14f86; --c6: #0f97a8; --c7: #8a7f2a; --c8: #6b7280;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-fg: #eceae4; --color-fg-muted: #a3a19a; --color-bg: #1b1b19; --color-panel: #242422; --color-border-line: #3a3936;
+    --color-ok: #4cc07c; --color-bad: #ef6f5c; --cds-chart-grid: #33322f; --cds-chart-axis: #5c5a55; --cds-chart-reference: #8a8880; --cds-text-secondary: #a3a19a;
+    --cds-surface-popover: #2c2c2a; --cds-border: #45443f; --cds-shadow-popover: 0 6px 20px rgba(0,0,0,.5);
+    --c1: #6aa1f0; --c2: #f0a05c; --c3: #4cc79a; --c4: #b08cf0; --c5: #ef7fae; --c6: #4cc3d1; --c7: #c9bb55; --c8: #a0a6b0;
+  }
+}
+html { background: var(--color-bg); }
+body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-family: var(--font-anthropic-sans); font-size: var(--cds-font-size-body); }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 28px 20px 48px; }
+.dash-select { font: inherit; font-size: var(--cds-font-size-caption); color: var(--color-fg); background-color: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: 8px; padding: 6px 28px 6px 10px; appearance: none; -webkit-appearance: none; max-width: 100%;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23888'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; }
+.pf-foot { border-top: 1px solid var(--color-border-line); padding-top: var(--cds-gap-lg); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); line-height: 1.6; }
+.pf-foot h2 { font-size: var(--cds-font-size-body); color: var(--color-fg); margin: 0 0 6px; font-weight: var(--cds-font-weight-medium); }
+.pf-foot p { margin: 0 0 8px; max-width: 90ch; }
+.pf-foot a, .pf-sub a { color: inherit; }
+.pf-loading { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+</style>
+<script>
+// Minimal stand-in for the Claude dashboard runtime: loads the JSON files and redraws on change.
+window.dash = (() => {
+  const S = {}, C = {}, D = {}; let ready = false;
+  const run = (name) => document.querySelectorAll('[data-draw="' + name + '"]').forEach((el) => { try { D[name](el); } catch (e) { console.error(name, e); } });
+  const api = {
+    colors: ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)', 'var(--c5)', 'var(--c6)', 'var(--c7)', 'var(--c8)'],
+    data: (id) => S[id] || { status: 'loading', data: [] },
+    loader() {},
+    calc(id, spec) { C[id] = spec; },
+    draw(name, fn) { if (fn) D[name] = fn; if (ready && D[name]) run(name); },
+    async load() {
+      await Promise.all(['monthly', 'summary', 'annual'].map(async (id) => {
+        try { const r = await fetch('data/' + id + '.json', { cache: 'no-cache' }); if (!r.ok) throw new Error(r.status); const j = await r.json(); S[id] = { status: 'ok', data: j.rows, meta: j }; }
+        catch (e) { S[id] = { status: 'error', data: [], message: String(e) }; }
+      }));
+      for (const [id, spec] of Object.entries(C)) {
+        try { S[id] = { status: 'ok', data: spec.fn(...spec.inputs.map((i) => S[i].data)) }; } catch (e) { S[id] = { status: 'error', data: null }; }
+      }
+      ready = true; Object.keys(D).forEach(run);
+      let t, w = innerWidth; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (innerWidth !== w) { w = innerWidth; Object.keys(D).forEach(run); } }, 150); });
+    }
+  };
+  return api;
+})();
+</script>
+</head>
+<body>
+<main class="wrap">
+<style>
+.pf { font-family: var(--font-anthropic-sans); color: var(--color-fg); display: flex; flex-direction: column; gap: var(--cds-gap-lg); }
+.pf-title { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); margin: 0; }
+.pf-lede { margin: var(--cds-gap-xs) 0 0; color: var(--color-fg); max-width: 70ch; line-height: 1.5; }
+.pf-sub { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); margin: var(--cds-gap-xs) 0 0; }
+.pf-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--cds-gap-md); }
+.pf-card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); min-width: 0; }
+.pf-kpi-label { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.pf-kpi-val { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); font-variant-numeric: tabular-nums; margin-top: var(--cds-gap-xs); overflow-wrap: anywhere; }
+.pf-kpi-note { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin-top: var(--cds-gap-xs); }
+.pf-bar { display: flex; flex-wrap: wrap; gap: var(--cds-gap-md); align-items: center; }
+.pf-seg { display: inline-flex; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); overflow: hidden; }
+.pf-seg button { font: inherit; font-size: var(--cds-font-size-body); padding: var(--cds-pad-xs) var(--cds-pad-md); background: transparent; color: var(--color-fg-muted); border: 0; cursor: pointer; }
+.pf-seg button[aria-pressed="true"] { background: var(--color-fg); color: var(--color-bg); }
+.pf-chips { display: flex; flex-wrap: wrap; gap: var(--cds-gap-xs); }
+.pf-chip { font: inherit; font-size: var(--cds-font-size-caption); padding: 4px var(--cds-pad-sm); border-radius: 999px; border: 1px solid var(--color-border-line); background: transparent; color: var(--color-fg-muted); cursor: pointer; }
+.pf-chip[aria-pressed="true"] { background: var(--color-fg); color: var(--color-bg); border-color: var(--color-fg); }
+.pf-types { margin-top: calc(-1 * var(--cds-gap-sm)); }
+.pf-heat tr.grp td { background: none; text-align: left; font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); padding-top: var(--cds-pad-sm); }
+.pf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: var(--cds-gap-md); }
+.pf-card h2 { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); margin: 0; }
+.pf-card .pf-desc { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin: var(--cds-gap-xs) 0 var(--cds-gap-md); line-height: 1.45; }
+.pf-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--cds-gap-sm); flex-wrap: wrap; }
+.pf-chart { position: relative; min-height: 320px; }
+.pf-chart.tall { min-height: 420px; }
+.pf-chart svg { display: block; overflow: visible; }
+.pf-chart .tick text, .pf-chart .pf-lbl { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); font-family: var(--font-anthropic-sans); }
+.pf-chart .domain { stroke: var(--cds-chart-axis); }
+.pf-chart .tick line { stroke: var(--cds-chart-grid); }
+.pf-tip { position: absolute; pointer-events: none; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover); border-radius: var(--cds-radius); padding: var(--cds-pad-sm); font-size: var(--cds-font-size-caption); line-height: 1.45; max-width: 280px; z-index: 5; font-variant-numeric: tabular-nums; }
+.pf-tip b { font-weight: var(--cds-font-weight-medium); }
+.pf-tip .m { color: var(--cds-text-secondary); }
+.pf-legend { display: flex; flex-wrap: wrap; gap: var(--cds-gap-sm) var(--cds-gap-md); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin-bottom: var(--cds-gap-sm); }
+.pf-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.pf-legend i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.pf-heat { width: 100%; border-collapse: separate; border-spacing: 2px; font-size: var(--cds-font-size-caption); font-variant-numeric: tabular-nums; }
+.pf-heat th { font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); text-align: center; padding: 4px; }
+.pf-heat th.f { text-align: left; }
+.pf-heat td { text-align: center; padding: 6px 4px; border-radius: 4px; }
+.pf-heat td.f { text-align: left; background: none; white-space: nowrap; color: var(--color-fg); }
+.pf-scroll { overflow-x: auto; }
+.pf-table { width: 100%; border-collapse: collapse; font-size: var(--cds-font-size-caption); font-variant-numeric: tabular-nums; }
+.pf-table th { text-align: right; font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); padding: 6px 8px; border-bottom: 1px solid var(--color-border-line); cursor: pointer; white-space: nowrap; user-select: none; }
+.pf-table th:first-child, .pf-table th:nth-child(2) { text-align: left; }
+.pf-table th[aria-sort="ascending"]::after { content: " ▲"; }
+.pf-table th[aria-sort="descending"]::after { content: " ▼"; }
+.pf-table td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--color-border-line); white-space: nowrap; }
+.pf-table td:first-child, .pf-table td:nth-child(2) { text-align: left; }
+.pf-table tr.closed td { color: var(--color-fg-muted); }
+.pf-pos { color: var(--color-ok); } .pf-neg { color: var(--color-bad); }
+.pf-err { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); padding: var(--cds-pad-md) 0; }
+.pf details { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); line-height: 1.5; }
+.pf details summary { cursor: pointer; color: var(--color-fg); font-size: var(--cds-font-size-body); }
+.pf details li { margin-bottom: 4px; }
+</style>
+
+<div class="pf">
+  <header id="top">
+    <h1 class="pf-title">Slovak 3rd-pillar pension funds, 2021–2026</h1>
+    <p class="pf-lede" data-read lang="en">Among savings (contributory) funds, <b data-draw="best5name" data-source="leaders" data-field="best5_fund" data-row="0">—</b> has the strongest 5-year record at <b data-draw="best5val" data-source="leaders" data-field="best5" data-row="0">—</b> a year, while <b data-draw="calmname" data-source="leaders" data-field="calm_fund" data-row="0">—</b> moved the least of the funds with a full history (volatility <b data-draw="calmval" data-source="leaders" data-field="calm_vol" data-row="0">—</b>).</p>
+    <p class="pf-sub">Built from the last ADDS report of each month, Jan 2021 – <span data-draw="asof" data-source="leaders" data-field="last_date" data-row="0">—</span>, refreshed weekly. <a href="#about-data">About the data</a>. Returns are net of fees already charged in the unit price; past performance does not guarantee future results.</p>
+  </header>
+
+  <div class="pf-kpis" id="kpis">
+    <div class="pf-card" id="kpi-assets" data-embeddable>
+      <div class="pf-kpi-label">Total 3rd-pillar assets (<span data-draw="asof" data-source="leaders" data-field="last_date" data-row="0">—</span>)</div>
+      <div class="pf-kpi-val" data-draw="kTotal" data-source="leaders" data-field="total_nav" data-row="0">—</div>
+      <div class="pf-kpi-note">vs <span data-draw="kTotal0" data-source="leaders" data-field="total_nav_start" data-row="0">—</span> at end of Jan 2021</div>
+    </div>
+    <div class="pf-card" id="kpi-best1y" data-embeddable>
+      <div class="pf-kpi-label">Best contributory fund, last 12 months</div>
+      <div class="pf-kpi-val" data-draw="kBest1" data-source="leaders" data-field="best1" data-row="0">—</div>
+      <div class="pf-kpi-note" data-draw="kBest1n" data-source="leaders" data-field="best1_fund" data-row="0">—</div>
+    </div>
+    <div class="pf-card" id="kpi-best5" data-embeddable>
+      <div class="pf-kpi-label">Best contributory fund, 5 years p.a.</div>
+      <div class="pf-kpi-val" data-draw="kBest5" data-source="leaders" data-field="best5" data-row="0">—</div>
+      <div class="pf-kpi-note" data-draw="kBest5n" data-source="leaders" data-field="best5_fund" data-row="0">—</div>
+    </div>
+    <div class="pf-card" id="kpi-count" data-embeddable>
+      <div class="pf-kpi-label">Funds open today</div>
+      <div class="pf-kpi-val" data-draw="kCount" data-source="leaders" data-field="active_count" data-row="0">—</div>
+      <div class="pf-kpi-note">across 4 pension companies</div>
+    </div>
+  </div>
+
+  <div class="pf-bar" id="controls">
+    <div class="pf-seg" role="group" aria-label="Fund type">
+      <button type="button" data-type="contributory" aria-pressed="true">Saving (contributory) funds</button>
+      <button type="button" data-type="payout" aria-pressed="false">Payout funds</button>
+    </div>
+    <div class="pf-seg" role="group" aria-label="Colour charts by">
+      <button type="button" data-color="company" aria-pressed="true">Colour by company</button>
+      <button type="button" data-color="category" aria-pressed="false">Colour by fund type</button>
+    </div>
+  </div>
+  <div class="pf-bar" id="type-filter">
+    <span class="pf-sub" style="margin:0">Fund types:</span>
+    <div class="pf-chips" role="group" aria-label="Show fund types">
+      <button type="button" class="pf-chip" data-cat="" aria-pressed="true">All</button>
+      <button type="button" class="pf-chip" data-cat="Conservative" aria-pressed="false">Conservative</button>
+      <button type="button" class="pf-chip" data-cat="Balanced" aria-pressed="false">Balanced</button>
+      <button type="button" class="pf-chip" data-cat="Growth" aria-pressed="false">Growth</button>
+      <button type="button" class="pf-chip" data-cat="Equity" aria-pressed="false">Equity</button>
+      <button type="button" class="pf-chip" data-cat="Index" aria-pressed="false">Index</button>
+      <button type="button" class="pf-chip" data-cat="Lifecycle" aria-pressed="false">Lifecycle (Comfort Life)</button>
+    </div>
+    <span class="pf-sub" style="margin:0">Pick one or more; every chart and the table follow.</span>
+  </div>
+  <details class="pf-types" id="type-guide">
+    <summary>What the fund types mean</summary>
+    <ul>
+      <li><b>Conservative</b> – mostly bonds and money-market; small swings, low long-run growth.</li>
+      <li><b>Balanced</b> – a mix of bonds and shares, actively managed.</li>
+      <li><b>Growth</b> – actively managed with a larger share of equities.</li>
+      <li><b>Equity</b> – actively managed share funds.</li>
+      <li><b>Index</b> – passive funds tracking a global share index; usually the lowest cost, highest long-run return and deepest falls.</li>
+      <li><b>Lifecycle</b> – Tatra banka Comfort Life funds that move from shares to bonds as the target year (your retirement) nears.</li>
+    </ul>
+  </details>
+
+  <div class="pf-card" id="risk-return" data-embeddable>
+    <div class="pf-head">
+      <div>
+        <h2>Risk vs return</h2>
+        <p class="pf-desc">Up is better return, left is a smoother ride. Bubble size is fund assets. Funds in the top-left gave more return per unit of risk.</p>
+      </div>
+      <select class="dash-select" id="rr-metric" aria-label="Return measure">
+        <option value="r5y">5-year return p.a. (official)</option>
+        <option value="cagr_since_first">Return p.a. since Jan 2021</option>
+        <option value="r1y">1-year return (official)</option>
+        <option value="r10y">10-year return p.a. (official)</option>
+      </select>
+    </div>
+    <div class="pf-legend" data-draw="legend1"></div>
+    <div class="pf-chart tall" data-draw="scatter" data-source="summary"></div>
+  </div>
+
+  <div class="pf-card" id="growth" data-embeddable>
+    <div class="pf-head">
+      <div>
+        <h2>Growth of €100 invested at end of January 2021</h2>
+        <p class="pf-desc">Unit price rebased to 100 at the fund's first month in the data. Point at the chart to see every fund on that date; pick a fund to highlight it.</p>
+      </div>
+      <select class="dash-select" data-draw="fundPick" aria-label="Highlight fund" data-source="summary"></select>
+    </div>
+    <div class="pf-legend" data-draw="legend2"></div>
+    <div class="pf-chart tall" data-draw="growthChart" data-source="monthly"></div>
+  </div>
+
+  <div class="pf-grid">
+    <div class="pf-card" id="horizons" data-embeddable>
+      <div class="pf-head">
+        <div>
+          <h2>Official returns by period</h2>
+          <p class="pf-desc">As published in the <span data-draw="asof" data-source="leaders" data-field="last_date" data-row="0">—</span> report. Periods over a year are per year (p.a.).</p>
+        </div>
+        <select class="dash-select" id="hz-metric" aria-label="Period">
+          <option value="r1y">1 year</option>
+          <option value="ytd">Year to date</option>
+          <option value="r3m">3 months</option>
+          <option value="r5y">5 years p.a.</option>
+          <option value="r10y">10 years p.a.</option>
+          <option value="since_inception">Since launch p.a.</option>
+        </select>
+      </div>
+      <div class="pf-chart" data-draw="hzChart" data-source="summary"></div>
+    </div>
+
+    <div class="pf-card" id="drawdown" data-embeddable>
+      <h2>Worst fall from a peak</h2>
+      <p class="pf-desc">Largest drop in unit price from a previous high, month-end data since Jan 2021 (mostly the 2022 bond and stock sell-off). Shows how much a fund can fall before recovering.</p>
+      <div class="pf-chart" data-draw="ddChart" data-source="summary"></div>
+    </div>
+  </div>
+
+  <div class="pf-card" id="calendar" data-embeddable>
+    <h2>Calendar-year returns</h2>
+    <p class="pf-desc">Grouped by fund type. Each December's year-to-date return, plus this year to <span data-draw="asof" data-source="leaders" data-field="last_date" data-row="0">—</span>. Green is a gain, red a loss; stronger colour means a bigger move. * marks a fund's partial first year.</p>
+    <div class="pf-scroll" data-draw="heat" data-source="annual summary"></div>
+  </div>
+
+  <div class="pf-card" id="aum" data-embeddable>
+    <h2>Assets over time</h2>
+    <p class="pf-desc">Net asset value of the funds shown, summed per pension company or per fund type (follows the colour choice) at each month end.</p>
+    <div class="pf-legend" data-draw="legend3"></div>
+    <div class="pf-chart" data-draw="aumChart" data-source="monthly"></div>
+  </div>
+
+  <div class="pf-card" id="table" data-embeddable>
+    <h2>All funds</h2>
+    <p class="pf-desc">Click a column to sort. Volatility is the annualised standard deviation of month-end price changes since Jan 2021.</p>
+    <div class="pf-scroll">
+      <table class="pf-table" data-source="summary" data-row-key="fund">
+        <thead><tr>
+          <th data-field="fund" data-k="fund">Fund</th>
+          <th data-field="category" data-k="category">Category</th>
+          <th data-field="nav" data-k="nav">Assets</th>
+          <th data-field="ytd" data-k="ytd">YTD</th>
+          <th data-field="r1y" data-k="r1y" aria-sort="descending">1 year</th>
+          <th data-field="r5y" data-k="r5y">5y p.a.</th>
+          <th data-field="r10y" data-k="r10y">10y p.a.</th>
+          <th data-field="since_inception" data-k="since_inception">Since launch p.a.</th>
+          <th data-field="volatility" data-k="volatility">Volatility</th>
+          <th data-field="max_drawdown" data-k="max_drawdown">Max fall</th>
+        </tr></thead>
+        <tbody data-draw="tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <details id="notes">
+    <summary>How to read this and what it leaves out</summary>
+    <ul>
+      <li>Data: the weekly reports of the Association of Supplementary Pension Companies (ADDS); only the last report of each month is used. The current month's point is the latest published report, so it moves each week until the month ends.</li>
+      <li>Official returns (YTD, 3 months, 1, 5, 10 years, since launch) are copied from the latest report. Volatility, worst fall and "return p.a. since Jan 2021" are worked out from the month-end unit prices.</li>
+      <li>Fees: management and performance fees are already taken out of the unit price, so returns shown are after fees. Entry/exit fees and the fee schedules themselves are not in the reports — compare them on each company's site.</li>
+      <li>Comfort Life 2020 (Tatra banka) was merged into Comfort Life 2030 in September 2025; it is shown in history but not as an option. "Stabilita príspevkový" was renamed "Stabilita vyvážený" in April 2023 and is treated as one fund.</li>
+      <li>Comfort Life funds are lifecycle funds: they shift from shares to bonds as the target year (your expected retirement) approaches, so pick by year rather than by past return.</li>
+      <li>Payout funds are where savings move when you start drawing a pension; they are built to be steady, not to grow.</li>
+    </ul>
+  </details>
+
+  <footer class="pf-foot" id="about-data">
+    <h2>About the data</h2>
+    <p><b>Source:</b> Asociácia doplnkových dôchodkových spoločností (ADDS), weekly reports “Údaje o doplnkových dôchodkových fondoch”, published at <a href="https://adds.sk/zhodnotenie-fondov" rel="noopener">adds.sk/zhodnotenie-fondov</a>. The last report of each month since January 2021 is used; the current month shows the latest report. Updated automatically every week.</p>
+    <p><b>As published by ADDS, unchanged:</b> unit values, net asset values and the official returns (year to date, 3 months, 1, 5 and 10 years, since launch). <b>Calculated by this site, not by ADDS:</b> growth of €100, return per year since January 2021, volatility, worst fall from a peak, totals by company or fund type, the English fund names and the grouping into fund types. Amounts may be shown rounded (e.g. €400M).</p>
+    <p>This site is an independent overview and is not affiliated with or endorsed by ADDS or the pension companies. ADDS states that it cannot guarantee the information is current, accurate or complete; check the original reports and each company's key information documents before deciding. Returns are after the fund management fees reflected in unit prices; other fees are not shown. Past performance does not guarantee future results, and nothing here is investment advice.</p>
+    <p>Data last updated: <span data-draw="asof">—</span>.</p>
+  </footer>
+</div>
+
+<script>
+window.PF = { type: 'contributory', rr: 'r5y', hz: 'r1y', pick: '', sortK: 'r1y', sortDir: -1, colorBy: 'company', cats: new Set() };
+window.PF_COMPANIES = ['Tatra banka DDS', 'NN Tatry-Sympatia', 'Stabilita', 'UNIQA'];
+window.PF_CATS = ['Conservative', 'Balanced', 'Growth', 'Equity', 'Index', 'Lifecycle', 'Payout'];
+window.pfGroupOf = (r) => PF.colorBy === 'category' ? r.category : r.company;
+window.pfGroups = () => PF.colorBy === 'category' ? PF_CATS.filter((c) => PF.type === 'payout' ? c === 'Payout' : c !== 'Payout' && (!PF.cats.size || PF.cats.has(c))) : PF_COMPANIES;
+window.pfKeyColor = (k) => { const list = PF.colorBy === 'category' ? PF_CATS : PF_COMPANIES; return dash.colors[Math.max(0, list.indexOf(k)) % dash.colors.length]; };
+window.pfColor = (r) => pfKeyColor(typeof r === 'string' ? r : pfGroupOf(r));
+window.pfPct = (v, sign = true) => v == null || isNaN(v) ? '–' : (sign && v > 0 ? '+' : '') + d3.format('.2f')(v) + '%';
+window.pfEur = (v) => v == null ? '–' : '€' + d3.format('.3~s')(v).replace('G', 'B');
+window.pfShort = (s) => s.replace('Tatra banka DDS', 'Tatra').replace('NN Tatry-Sympatia', 'NN').replace(' (mixed)', '');
+window.pfRedraw = () => ['scatter','growthChart','fundPick','hzChart','ddChart','heat','aumChart','tbody','legend1','legend2','legend3'].forEach((n) => dash.draw(n));
+window.pfLegend = (el) => {
+  el.replaceChildren(...pfGroups().map((c) => { const s = document.createElement('span'); const i = document.createElement('i'); i.style.background = pfColor(c); s.append(i, document.createTextNode(c)); return s; }));
+};
+window.pfTip = (el) => { const t = document.createElement('div'); t.className = 'pf-tip'; t.hidden = true; el.appendChild(t); return t; };
+window.pfPlaceTip = (el, tip, x, y) => {
+  tip.hidden = false;
+  const w = el.clientWidth, tw = tip.offsetWidth, th = tip.offsetHeight;
+  let left = x + 14; if (left + tw > w) left = Math.max(0, x - tw - 14);
+  let top = y - th / 2; top = Math.max(0, Math.min(top, el.clientHeight - th));
+  tip.style.left = left + 'px'; tip.style.top = top + 'px';
+};
+window.pfStatus = (el, ids) => {
+  for (const id of ids) {
+    const s = dash.data(id).status;
+    if (s === 'ok') continue;
+    const p = document.createElement('div'); p.className = 'pf-err';
+    p.textContent = s === 'error' ? 'This chart could not load its data.' : (s === 'loading' ? '' : '—');
+    el.replaceChildren(p); return false;
+  }
+  return true;
+};
+window.pfSel = (rows) => rows.filter((r) => r.type === PF.type && (PF.type === 'payout' || !PF.cats.size || PF.cats.has(r.category)));
+
+dash.loader('monthly', { description: 'Rows of the JSON file, with the build script as metadata.', fn: ({ answer }) => ({ data: answer.rows, meta: answer.meta }) });
+dash.loader('summary', { description: 'Rows of the JSON file, with the build script as metadata.', fn: ({ answer }) => ({ data: answer.rows, meta: answer.meta }) });
+dash.loader('annual', { description: 'Rows of the JSON file, with the build script as metadata.', fn: ({ answer }) => ({ data: answer.rows, meta: answer.meta }) });
+
+dash.calc('leaders', {
+  inputs: ['summary', 'monthly'],
+  title: 'Headline figures',
+  description: 'Date of the latest report. Best 1-year and 5-year contributory fund, calmest contributory fund with data since Jan 2021, total assets now and in Jan 2021, count of open funds.',
+  fn: (summary, monthly) => {
+    const open = summary.filter((r) => r.active === 'yes');
+    const contrib = open.filter((r) => r.type === 'contributory');
+    const b5 = contrib.filter((r) => r.r5y != null).sort((a, b) => b.r5y - a.r5y)[0];
+    const b1 = contrib.filter((r) => r.r1y != null).sort((a, b) => b.r1y - a.r1y)[0];
+    const calm = contrib.filter((r) => r.first_month === '2021-01' && r.volatility != null).sort((a, b) => a.volatility - b.volatility)[0];
+    const dates = monthly.map((r) => r.date).sort();
+    const first = dates[0], last = dates[dates.length - 1];
+    const sum = (d) => monthly.filter((r) => r.date === d).reduce((s, r) => s + r.nav, 0);
+    return [{
+      best5_fund: b5.fund, best5: b5.r5y, best1_fund: b1.fund, best1: b1.r1y,
+      calm_fund: calm.fund, calm_vol: calm.volatility, last_date: last,
+      total_nav: sum(last), total_nav_start: sum(first), active_count: open.length
+    }];
+  }
+});
+
+// controls (listen + allowed attributes only)
+document.querySelectorAll('.pf-seg button[data-type]').forEach((b) => b.addEventListener('click', () => {
+  PF.type = b.dataset.type; PF.pick = '';
+  document.querySelectorAll('.pf-seg button[data-type]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  document.querySelectorAll('#type-filter, #type-guide').forEach((x) => { x.hidden = PF.type === 'payout'; });
+  pfRedraw();
+}));
+document.querySelectorAll('.pf-seg button[data-color]').forEach((b) => b.addEventListener('click', () => {
+  PF.colorBy = b.dataset.color;
+  document.querySelectorAll('.pf-seg button[data-color]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  pfRedraw();
+}));
+document.querySelectorAll('.pf-chip').forEach((b) => b.addEventListener('click', () => {
+  const c = b.dataset.cat;
+  if (!c) PF.cats.clear(); else if (PF.cats.has(c)) PF.cats.delete(c); else PF.cats.add(c);
+  document.querySelectorAll('.pf-chip').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.cat ? PF.cats.has(x.dataset.cat) : PF.cats.size === 0)));
+  PF.pick = '';
+  pfRedraw();
+}));
+document.querySelectorAll('#rr-metric').forEach((s) => s.addEventListener('change', () => { PF.rr = s.value; dash.draw('scatter'); }));
+document.querySelectorAll('#hz-metric').forEach((s) => s.addEventListener('change', () => { PF.hz = s.value; dash.draw('hzChart'); }));
+document.querySelectorAll('.pf-table th').forEach((th) => th.addEventListener('click', () => {
+  const k = th.dataset.k; if (!k) return;
+  PF.sortDir = PF.sortK === k ? -PF.sortDir : (k === 'fund' || k === 'category' || k === 'volatility' ? 1 : -1);
+  PF.sortK = k;
+  document.querySelectorAll('.pf-table th').forEach((x) => { if (x === th) x.setAttribute('aria-sort', PF.sortDir > 0 ? 'ascending' : 'descending'); else x.removeAttribute('aria-sort'); });
+  dash.draw('tbody');
+}));
+</script>
+
+<script>
+// headline text drawings
+const L = (fn) => (el) => { const d = dash.data('leaders'); el.classList.remove('dash-skeleton'); el.textContent = d.status === 'ok' && d.data && d.data[0] ? fn(d.data[0]) : '—'; };
+dash.draw('best5name', L((r) => r.best5_fund));
+dash.draw('best5val', L((r) => pfPct(r.best5)));
+dash.draw('calmname', L((r) => r.calm_fund));
+dash.draw('calmval', L((r) => d3.format('.2f')(r.calm_vol) + '%'));
+dash.draw('kTotal', L((r) => pfEur(r.total_nav)));
+dash.draw('kTotal0', L((r) => pfEur(r.total_nav_start)));
+dash.draw('kBest1', L((r) => pfPct(r.best1)));
+dash.draw('kBest1n', L((r) => r.best1_fund));
+dash.draw('kBest5', L((r) => pfPct(r.best5)));
+dash.draw('kBest5n', L((r) => r.best5_fund));
+dash.draw('kCount', L((r) => String(r.active_count)));
+dash.draw('asof', L((r) => d3.utcFormat('%-d %b %Y')(new Date(r.last_date + 'T00:00:00Z'))));
+dash.draw('legend1', pfLegend); dash.draw('legend2', pfLegend); dash.draw('legend3', pfLegend);
+</script>
+
+<script>
+// Risk vs return scatter
+dash.draw('scatter', (el) => {
+  if (!pfStatus(el, ['summary'])) return;
+  const labels = { r5y: '5-year return p.a.', cagr_since_first: 'Return p.a. since Jan 2021', r1y: '1-year return', r10y: '10-year return p.a.' };
+  const rows = pfSel(dash.data('summary').data).filter((r) => r.active === 'yes' && r[PF.rr] != null && r.volatility != null);
+  const W = el.clientWidth, H = 420, m = { t: 14, r: 20, b: 44, l: 52 };
+  const x = d3.scaleLinear().domain([0, d3.max(rows, (r) => r.volatility) * 1.1 || 1]).nice().range([m.l, W - m.r]);
+  const ext = d3.extent(rows, (r) => r[PF.rr]); const pad = (ext[1] - ext[0]) * 0.12 || 1;
+  const y = d3.scaleLinear().domain([Math.min(0, ext[0] - pad), ext[1] + pad]).nice().range([H - m.b, m.t]);
+  const rr = d3.scaleSqrt().domain([0, d3.max(rows, (r) => r.nav)]).range([3, Math.max(14, Math.min(28, W / 28))]);
+  const svg = d3.create('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', `Scatter of volatility against ${labels[PF.rr]} for each ${PF.type} fund`);
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(Math.max(3, W / 90)).tickFormat((v) => v + '%')).call((g) => g.selectAll('.tick line').clone().attr('y2', -(H - m.t - m.b)).attr('stroke', 'var(--cds-chart-grid)'));
+  svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(6).tickFormat((v) => v + '%')).call((g) => g.selectAll('.tick line').clone().attr('x2', W - m.l - m.r).attr('stroke', 'var(--cds-chart-grid)'));
+  svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(0)).attr('y2', y(0)).style('stroke', 'var(--cds-chart-reference)');
+  svg.append('text').attr('class', 'pf-lbl').attr('x', W - m.r).attr('y', H - 8).attr('text-anchor', 'end').text('Volatility (annualised) →');
+  svg.append('text').attr('class', 'pf-lbl').attr('x', m.l + 4).attr('y', m.t + 4).attr('dy', '0.7em').text('↑ ' + labels[PF.rr]);
+  const dots = svg.append('g').selectAll('g').data(rows.sort((a, b) => b.nav - a.nav)).join('g').attr('transform', (r) => `translate(${x(r.volatility)},${y(r[PF.rr])})`);
+  dots.append('circle').attr('r', (r) => rr(r.nav)).style('fill', (r) => pfColor(r)).style('fill-opacity', 0.55).style('stroke', (r) => pfColor(r)).style('stroke-width', 1.5);
+  const lbl = dots.append('text').attr('class', 'pf-lbl').attr('x', (r) => rr(r.nav) + 4).attr('dy', '0.35em').text((r) => pfShort(r.fund_name));
+  el.replaceChildren(svg.node());
+  const placed = rows.map((r) => { const cx = x(r.volatility), cy = y(r[PF.rr]), rad = rr(r.nav); return { x0: cx - rad, x1: cx + rad, y0: cy - rad, y1: cy + rad, own: r.fund }; });
+  lbl.each(function (r) {
+    const w = this.getComputedTextLength(), cx = x(r.volatility), cy = y(r[PF.rr]), rad = rr(r.nav);
+    const cands = [[rad + 4, 0, 'start'], [-(rad + 4), 0, 'end'], [0, -(rad + 7), 'middle'], [0, rad + 11, 'middle']];
+    let ok = null;
+    for (const [dx, dy, anc] of cands) {
+      const x0 = anc === 'start' ? cx + dx : anc === 'end' ? cx + dx - w : cx - w / 2;
+      const b = { x0, x1: x0 + w, y0: cy + dy - 7, y1: cy + dy + 7 };
+      if (b.x0 < 0 || b.x1 > W) continue;
+      if (placed.some((p) => p.own !== r.fund && b.x0 < p.x1 && b.x1 > p.x0 && b.y0 < p.y1 && b.y1 > p.y0)) continue;
+      ok = { dx, dy, anc, b }; break;
+    }
+    if (!ok) { this.remove(); return; }
+    placed.push(ok.b);
+    d3.select(this).attr('x', ok.dx).attr('y', ok.dy).attr('text-anchor', ok.anc);
+  });
+  const tip = pfTip(el);
+  dots.style('cursor', 'default').on('pointerenter pointermove', (ev, r) => {
+    tip.replaceChildren();
+    const b = document.createElement('b'); b.textContent = r.fund; tip.append(b);
+    [['Category', r.category], [labels[PF.rr], pfPct(r[PF.rr])], ['Volatility', d3.format('.2f')(r.volatility) + '%'], ['Max fall', pfPct(r.max_drawdown)], ['Assets', pfEur(r.nav)]].forEach(([k, v]) => { const d = document.createElement('div'); const s = document.createElement('span'); s.className = 'm'; s.textContent = k + ': '; d.append(s, document.createTextNode(v)); tip.append(d); });
+    const [px, py] = d3.pointer(ev, el); pfPlaceTip(el, tip, px, py);
+  }).on('pointerleave', () => { tip.hidden = true; });
+  el.replaceChildren(svg.node(), tip);
+});
+</script>
+
+<script>
+// fund picker
+dash.draw('fundPick', (sel) => {
+  const d = dash.data('summary');
+  const rows = d.status === 'ok' ? pfSel(d.data) : [];
+  sel.replaceChildren(new Option('Highlight a fund…', ''), ...rows.map((r) => new Option(r.fund, r.fund)));
+  sel.value = PF.pick;
+  sel.onchange = () => { PF.pick = sel.value; dash.draw('growthChart'); };
+});
+
+// growth of 100
+dash.draw('growthChart', (el) => {
+  if (!pfStatus(el, ['monthly'])) return;
+  const rows = pfSel(dash.data('monthly').data);
+  const series = d3.groups(rows, (r) => r.fund).map(([fund, v]) => ({ fund, company: v[0].company, category: v[0].category, pts: v.map((r) => ({ d: new Date(r.date + 'T00:00:00Z'), v: r.index, date: r.date })) }));
+  const W = el.clientWidth, H = 420, m = { t: 14, r: 16, b: 30, l: 44 };
+  const x = d3.scaleUtc().domain(d3.extent(rows, (r) => new Date(r.date + 'T00:00:00Z'))).range([m.l, W - m.r]);
+  const y = d3.scaleLinear().domain(d3.extent(rows, (r) => r.index)).nice().range([H - m.b, m.t]);
+  const svg = d3.create('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', `Line chart of €100 invested in each ${PF.type} fund since January 2021`);
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(Math.max(3, Math.floor(W / 110))).tickFormat(d3.utcFormat('%Y')));
+  svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(6)).call((g) => g.selectAll('.tick line').clone().attr('x2', W - m.l - m.r).attr('stroke', 'var(--cds-chart-grid)'));
+  svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(100)).attr('y2', y(100)).style('stroke', 'var(--cds-chart-reference)').style('stroke-dasharray', '4 3');
+  const line = d3.line().x((p) => x(p.d)).y((p) => y(p.v));
+  const pick = PF.pick;
+  const paths = svg.append('g').selectAll('path').data(series.sort((a, b) => (a.fund === pick) - (b.fund === pick))).join('path')
+    .attr('d', (s) => line(s.pts)).style('fill', 'none').style('stroke', (s) => pfColor(s))
+    .style('stroke-width', (s) => s.fund === pick ? 3 : 1.5).style('stroke-opacity', (s) => !pick || s.fund === pick ? 0.9 : 0.15);
+  if (pick) {
+    const s = series.find((q) => q.fund === pick);
+    if (s) { const p = s.pts[s.pts.length - 1]; svg.append('text').attr('class', 'pf-lbl').attr('x', x(p.d) - 4).attr('y', y(p.v) - 8).attr('text-anchor', 'end').style('fill', 'var(--color-fg)').text('€' + d3.format('.1f')(p.v)); }
+  }
+  const rule = svg.append('line').attr('y1', m.t).attr('y2', H - m.b).style('stroke', 'var(--cds-chart-axis)').attr('visibility', 'hidden');
+  const tip = pfTip(el);
+  const dates = series[0] ? series[0].pts.map((p) => p.d) : [];
+  svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', Math.max(0, W - m.l - m.r)).attr('height', H - m.t - m.b).style('fill', 'transparent')
+    .on('pointermove', (ev) => {
+      const [px, py] = d3.pointer(ev, el);
+      const t = x.invert(d3.pointer(ev)[0]); const i = d3.minIndex(dates, (d) => Math.abs(d - t)); const d = dates[i]; if (!d) return;
+      rule.attr('x1', x(d)).attr('x2', x(d)).attr('visibility', 'visible');
+      const vals = series.map((s) => ({ s, p: s.pts.find((p) => +p.d === +d) })).filter((o) => o.p).sort((a, b) => b.p.v - a.p.v);
+      tip.replaceChildren();
+      const h = document.createElement('b'); h.textContent = d3.utcFormat('%b %Y')(d); tip.append(h);
+      vals.forEach(({ s, p }) => { const r = document.createElement('div'); const i2 = document.createElement('span'); i2.textContent = '● '; i2.style.color = pfColor(s); r.append(i2, document.createTextNode(pfShort(s.fund) + '  €' + d3.format('.1f')(p.v))); if (s.fund === pick) r.style.fontWeight = '600'; tip.append(r); });
+      pfPlaceTip(el, tip, px, py);
+    })
+    .on('pointerleave', () => { tip.hidden = true; rule.attr('visibility', 'hidden'); });
+  el.replaceChildren(svg.node(), tip);
+});
+</script>
+
+<script>
+// horizontal bars helper
+window.pfBars = (el, rows, key, label) => {
+  const W = el.clientWidth;
+  const rowH = 24, m = { t: 6, r: 56, b: 24, l: Math.min(230, Math.max(120, W * 0.42)) };
+  const H = m.t + m.b + rows.length * rowH;
+  const ext = d3.extent([0, ...rows.map((r) => r[key])]);
+  const x = d3.scaleLinear().domain(ext).nice().range([m.l, W - m.r]);
+  const y = d3.scaleBand().domain(rows.map((r) => r.fund)).range([m.t, H - m.b]).padding(0.25);
+  const svg = d3.create('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', label);
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(Math.max(3, Math.floor((W - m.l) / 70))).tickFormat((v) => v + '%')).call((g) => g.selectAll('.tick line').clone().attr('y2', -(H - m.t - m.b)).attr('stroke', 'var(--cds-chart-grid)'));
+  svg.append('line').attr('x1', x(0)).attr('x2', x(0)).attr('y1', m.t).attr('y2', H - m.b).style('stroke', 'var(--cds-chart-axis)');
+  const g = svg.append('g').selectAll('g').data(rows).join('g');
+  g.append('rect').attr('x', (r) => Math.min(x(0), x(r[key]))).attr('y', (r) => y(r.fund)).attr('width', (r) => Math.abs(x(r[key]) - x(0))).attr('height', y.bandwidth()).attr('rx', 2).style('fill', (r) => pfColor(r));
+  g.append('text').attr('class', 'pf-lbl').attr('x', m.l - 8).attr('y', (r) => y(r.fund) + y.bandwidth() / 2).attr('dy', '0.35em').attr('text-anchor', 'end').text((r) => pfShort(r.fund));
+  g.append('text').attr('class', 'pf-lbl').attr('x', (r) => r[key] >= 0 ? x(r[key]) + 4 : x(0) + 4).attr('y', (r) => y(r.fund) + y.bandwidth() / 2).attr('dy', '0.35em').style('fill', 'var(--color-fg)').text((r) => pfPct(r[key]));
+  el.replaceChildren(svg.node());
+  // trim long labels to fit
+  svg.selectAll('text[text-anchor="end"]').each(function () { let t = this.textContent; while (this.getComputedTextLength() > m.l - 12 && t.length > 4) { t = t.slice(0, -2); this.textContent = t + '…'; } });
+};
+dash.draw('hzChart', (el) => {
+  if (!pfStatus(el, ['summary'])) return;
+  const rows = pfSel(dash.data('summary').data).filter((r) => r.active === 'yes' && r[PF.hz] != null).sort((a, b) => b[PF.hz] - a[PF.hz]);
+  pfBars(el, rows, PF.hz, 'Bar chart of official returns for the chosen period');
+});
+dash.draw('ddChart', (el) => {
+  if (!pfStatus(el, ['summary'])) return;
+  const rows = pfSel(dash.data('summary').data).filter((r) => r.active === 'yes').sort((a, b) => b.max_drawdown - a.max_drawdown);
+  pfBars(el, rows, 'max_drawdown', 'Bar chart of the largest fall from a peak for each fund');
+});
+</script>
+
+<script>
+// calendar heatmap
+dash.draw('heat', (el) => {
+  if (!pfStatus(el, ['annual', 'summary'])) return;
+  const ann = pfSel(dash.data('annual').data);
+  const sum = pfSel(dash.data('summary').data);
+  const years = [...new Set(ann.map((r) => r.year))].sort();
+  const lastD = d3.max(sum, (r) => r.last_date) || ''; const ytdCol = lastD.slice(0, 4) + ' YTD';
+  const cols = [...years.filter((y) => y < lastD.slice(0, 4)), ytdCol];
+  const funds = sum.slice().sort((a, b) => PF_CATS.indexOf(a.category) - PF_CATS.indexOf(b.category) || (a.active === 'yes' ? 0 : 1) - (b.active === 'yes' ? 0 : 1) || a.company.localeCompare(b.company) || a.fund.localeCompare(b.fund));
+  let lastCat = null;
+  const maxAbs = d3.max([...ann.map((r) => Math.abs(r.ret)), ...sum.map((r) => Math.abs(r.ytd || 0))]) || 1;
+  const t = document.createElement('table'); t.className = 'pf-heat';
+  const hr = t.createTHead().insertRow(); const th0 = document.createElement('th'); th0.className = 'f'; th0.textContent = 'Fund'; hr.append(th0);
+  cols.forEach((c) => { const th = document.createElement('th'); th.textContent = c; hr.append(th); });
+  const tb = t.createTBody();
+  funds.forEach((f) => {
+    if (f.category !== lastCat) { lastCat = f.category; const g = tb.insertRow(); g.className = 'grp'; const gc = g.insertCell(); gc.colSpan = cols.length + 1; gc.textContent = f.category; }
+    const tr = tb.insertRow(); const td0 = tr.insertCell(); td0.className = 'f'; td0.textContent = f.fund + (f.active === 'yes' ? '' : ' (closed)');
+    cols.forEach((c) => {
+      const td = tr.insertCell();
+      let v = null, partial = false;
+      if (c === ytdCol) { v = f.active === 'yes' ? f.ytd : null; }
+      else { const a = ann.find((r) => r.fund === f.fund && r.year === c); if (a) { v = a.ret; partial = a.partial === 'yes'; } }
+      if (v == null) { td.textContent = '–'; td.style.color = 'var(--color-fg-muted)'; return; }
+      td.textContent = pfPct(v) + (partial ? '*' : '');
+      const pct = Math.round(12 + 60 * Math.min(1, Math.abs(v) / maxAbs));
+      td.style.background = `color-mix(in srgb, ${v >= 0 ? 'var(--color-ok)' : 'var(--color-bad)'} ${pct}%, transparent)`;
+    });
+  });
+  el.replaceChildren(t);
+});
+</script>
+
+<script>
+// assets by company, stacked area
+dash.draw('aumChart', (el) => {
+  if (!pfStatus(el, ['monthly'])) return;
+  const rows = pfSel(dash.data('monthly').data);
+  const keys = pfGroups();
+  const byDate = d3.rollups(rows, (v) => Object.fromEntries(keys.map((c) => [c, d3.sum(v.filter((r) => pfGroupOf(r) === c), (r) => r.nav)])), (r) => r.date).sort((a, b) => a[0].localeCompare(b[0])).map(([date, o]) => ({ date, d: new Date(date + 'T00:00:00Z'), ...o }));
+  const stack = d3.stack().keys(keys)(byDate);
+  const W = el.clientWidth, H = 320, m = { t: 10, r: 16, b: 30, l: 56 };
+  const x = d3.scaleUtc().domain(d3.extent(byDate, (r) => r.d)).range([m.l, W - m.r]);
+  const y = d3.scaleLinear().domain([0, d3.max(stack[stack.length - 1], (p) => p[1])]).nice().range([H - m.b, m.t]);
+  const svg = d3.create('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', `Stacked area of ${PF.type} fund assets by ${PF.colorBy === 'category' ? 'fund type' : 'pension company'} over time`);
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(Math.max(3, Math.floor(W / 110))).tickFormat(d3.utcFormat('%Y')));
+  svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickFormat((v) => pfEur(v))).call((g) => g.selectAll('.tick line').clone().attr('x2', W - m.l - m.r).attr('stroke', 'var(--cds-chart-grid)'));
+  const area = d3.area().x((p) => x(p.data.d)).y0((p) => y(p[0])).y1((p) => y(p[1]));
+  svg.append('g').selectAll('path').data(stack).join('path').attr('d', area).style('fill', (s) => pfColor(s.key)).style('fill-opacity', 0.75);
+  const rule = svg.append('line').attr('y1', m.t).attr('y2', H - m.b).style('stroke', 'var(--cds-chart-axis)').attr('visibility', 'hidden');
+  const tip = pfTip(el);
+  svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', Math.max(0, W - m.l - m.r)).attr('height', H - m.t - m.b).style('fill', 'transparent')
+    .on('pointermove', (ev) => {
+      const t = x.invert(d3.pointer(ev)[0]); const r = byDate[d3.minIndex(byDate, (q) => Math.abs(q.d - t))]; if (!r) return;
+      rule.attr('x1', x(r.d)).attr('x2', x(r.d)).attr('visibility', 'visible');
+      tip.replaceChildren(); const h = document.createElement('b'); h.textContent = d3.utcFormat('%b %Y')(r.d); tip.append(h);
+      keys.slice().reverse().forEach((c) => { const dv = document.createElement('div'); const i = document.createElement('span'); i.textContent = '● '; i.style.color = pfColor(c); dv.append(i, document.createTextNode(c + '  ' + pfEur(r[c]))); tip.append(dv); });
+      const tot = document.createElement('div'); tot.className = 'm'; tot.textContent = 'Total ' + pfEur(d3.sum(keys, (c) => r[c])); tip.append(tot);
+      const [px, py] = d3.pointer(ev, el); pfPlaceTip(el, tip, px, py);
+    })
+    .on('pointerleave', () => { tip.hidden = true; rule.attr('visibility', 'hidden'); });
+  el.replaceChildren(svg.node(), tip);
+});
+</script>
+
+<script>
+// table
+dash.draw('tbody', (tb) => {
+  const d = dash.data('summary');
+  if (d.status !== 'ok') { tb.replaceChildren(); return; }
+  const k = PF.sortK, dir = PF.sortDir;
+  const rows = pfSel(d.data).slice().sort((a, b) => {
+    const va = a[k], vb = b[k];
+    if (va == null && vb == null) return 0; if (va == null) return 1; if (vb == null) return -1;
+    return (typeof va === 'string' ? va.localeCompare(vb) : va - vb) * dir;
+  });
+  tb.replaceChildren(...rows.map((r) => {
+    const tr = document.createElement('tr'); if (r.active !== 'yes') tr.className = 'closed';
+    const cells = [r.fund + (r.active === 'yes' ? '' : ' (closed)'), r.category, pfEur(r.nav)];
+    cells.forEach((v) => { const td = document.createElement('td'); td.textContent = v; tr.append(td); });
+    ['ytd', 'r1y', 'r5y', 'r10y', 'since_inception'].forEach((c) => { const td = document.createElement('td'); td.textContent = pfPct(r[c]); if (r[c] != null) td.className = r[c] >= 0 ? 'pf-pos' : 'pf-neg'; tr.append(td); });
+    const tv = document.createElement('td'); tv.textContent = r.volatility == null ? '–' : d3.format('.2f')(r.volatility) + '%'; tr.append(tv);
+    const tdd = document.createElement('td'); tdd.textContent = pfPct(r.max_drawdown); tr.append(tdd);
+    tr.dataset.key = r.fund;
+    return tr;
+  }));
+});
+</script>
+
+</main>
+<script>dash.load();</script>
+</body>
+</html>
