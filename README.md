@@ -16,7 +16,7 @@ The page is plain HTML + JavaScript (d3 is bundled in `site/vendor/`), hosted fo
 | 2nd | Asociácia dôchodkových správcovských spoločností (ADSS) | weekly *“Údaje o dôchodkových fondoch”*, <https://adss.sk/zhodnotenie-vo-fondoch> |
 | 3rd | Asociácia doplnkových dôchodkových spoločností (ADDS) | weekly *“Údaje o doplnkových dôchodkových fondoch”*, <https://adds.sk/zhodnotenie-fondov> |
 
-The last report of each month since January 2021 is used; the current month shows the latest report. 2nd-pillar report links are read from the ADSS archive (`?year=YYYY`) on every run; 3rd-pillar month-end links up to Nov 2026 are listed in the script and later ones are found by probing the report address pattern.
+The last report of each month is used, from **January 2015 for the 2nd pillar** and **January 2021 for the 3rd pillar** – the start of each association's online archive. The current month shows the latest report. 2nd-pillar report links are read from the ADSS archive (`?year=YYYY`) on every run; 3rd-pillar month-end links up to Nov 2026 are listed in the script and later ones are found by probing the report address pattern.
 
 ADDS's site notice (<https://adds.sk/prevadzkovatel>) allows using, storing, passing on and reproducing the information, provided the source is cited and the information is not altered. No separate reuse terms were found on adss.sk, so the same rules are applied to both sources. This site therefore:
 
@@ -28,7 +28,7 @@ ADDS's site notice (<https://adds.sk/prevadzkovatel>) allows using, storing, pas
 
 Fund histories are linked across renames (each link checked by unit-price and asset continuity):
 
-- 2nd pillar: DSS Poštovej banky → 365.life (Jul 2021) → Kooperativa (Jun 2023); NN Index Euro → Rešpekt (Nov 2021); VÚB Generali MIX → SMART (Jun 2022); Allianz PROGRES akciový → indexový (May 2023). Kooperativa's equity fund (formerly PROSPERITA) was last reported in Apr 2023 and is shown as closed.
+- 2nd pillar (listed under today's company): ING → NN (Mar 2015); Aegon merged into NN (Nov 2019) – Aegon SOLID continues as NN Solid and Aegon INDEX as NN Index Global; AXA → UNIQA (Jan 2021); DSS Poštovej banky → 365.life (Jul 2021) → Kooperativa (Jun 2023); NN Index → Index Euro (Nov 2019) → Rešpekt (Nov 2021); VÚB Generali MIX → SMART (Jun 2022); Allianz PROGRES akciový → indexový (May 2023). Shown as closed: Kooperativa BENEFIT (to Nov 2016), NN Tradícia and Aegon VITAL (to Oct 2019, merged into NN Solid and NN Dynamika), Kooperativa's equity fund, formerly PROSPERITA (to Apr 2023).
 - 3rd pillar: Stabilita príspevkový → Stabilita vyvážený (Apr 2023); Tatra banka Comfort Life 2020 merged into Comfort Life 2030 (Sep 2025).
 
 ## Files
@@ -44,7 +44,7 @@ scripts/update_data.py              downloads the reports and rebuilds site/data
 
 ## If an update fails
 
-Each pillar is updated independently. If one fails, the site keeps that pillar's previous data, the other pillar is still published, and the run is marked failed (GitHub emails you). The script refuses to write data if it finds fewer than 72 monthly reports or too few funds.
+Each pillar is updated independently. If one fails, the site keeps that pillar's previous data, the other pillar is still published, and the run is marked failed (GitHub emails you). The script refuses to write data if it finds too few monthly reports (144 for the 2nd pillar, 72 for the 3rd) or too few funds.
 
 Check `site/data/pillarN/report.json` after a run:
 

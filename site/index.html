@@ -100,7 +100,7 @@ details li { margin-bottom: 4px; }
 <body>
 <main class="wrap">
   <header id="top">
-    <h1 class="title">Slovak pension funds, 2021–2026</h1>
+    <h1 class="title">Slovak pension funds compared</h1>
     <nav class="pillars" aria-label="Pension pillar">
       <a href="#pillar2" data-pillar-link="2">2nd pillar<span>starobné dôchodkové sporenie</span></a>
       <a href="#pillar3" data-pillar-link="3">3rd pillar<span>doplnkové dôchodkové sporenie</span></a>
@@ -108,11 +108,11 @@ details li { margin-bottom: 4px; }
     <p class="pillar-intro" data-pillar="2">The 2nd pillar is the state-backed savings part of your pension: a share of your social-insurance contributions goes to a pension fund of your chosen company (d.s.s.). Funds are either guaranteed bond funds or non-guaranteed mixed, equity and index funds.</p>
     <p class="pillar-intro" data-pillar="3" hidden>The 3rd pillar is voluntary supplementary saving (d.d.s.), often with an employer contribution. Savings funds collect contributions; payout funds hold savings while a supplementary pension is being paid.</p>
     <p class="lede">Among <span id="lede-group">funds</span>, <b id="best5name">—</b> has the strongest 5-year record at <b id="best5val">—</b> a year, while <b id="calmname">—</b> moved the least of the funds with a full history (volatility <b id="calmval">—</b>).</p>
-    <p class="sub">Built from the last report of each month, Jan 2021 – <span class="asof">—</span>, refreshed weekly. Returns are net of fees already charged in the unit price; past performance does not guarantee future results. <a href="#about-data">About the data</a>.</p>
+    <p class="sub">Built from the last report of each month, <span class="since">—</span> – <span class="asof">—</span>, refreshed weekly. Returns are net of fees already charged in the unit price; past performance does not guarantee future results. <a href="#about-data">About the data</a>.</p>
   </header>
 
   <div class="kpis" id="kpis">
-    <div class="card"><div class="kpi-label"><span id="assets-label">Total assets</span> (<span class="asof">—</span>)</div><div class="kpi-val" id="k-total">—</div><div class="kpi-note">vs <span id="k-total0">—</span> at end of Jan 2021</div></div>
+    <div class="card"><div class="kpi-label"><span id="assets-label">Total assets</span> (<span class="asof">—</span>)</div><div class="kpi-val" id="k-total">—</div><div class="kpi-note">vs <span id="k-total0">—</span> at end of <span class="since">—</span></div></div>
     <div class="card"><div class="kpi-label">Best <span class="group-short">fund</span>, last 12 months</div><div class="kpi-val" id="k-best1">—</div><div class="kpi-note" id="k-best1n">—</div></div>
     <div class="card"><div class="kpi-label">Best <span class="group-short">fund</span>, 5 years p.a.</div><div class="kpi-val" id="k-best5">—</div><div class="kpi-note" id="k-best5n">—</div></div>
     <div class="card"><div class="kpi-label">Funds open today</div><div class="kpi-val" id="k-count">—</div><div class="kpi-note">across <span id="k-companies">—</span> pension companies</div></div>
@@ -156,7 +156,7 @@ details li { margin-bottom: 4px; }
       <div><h2>Risk vs return</h2><p class="desc">Up is better return, left is a smoother ride. Bubble size is fund assets. Funds in the top-left gave more return per unit of risk.</p></div>
       <select class="select" id="rr-metric" aria-label="Return measure">
         <option value="r5y">5-year return p.a. (official)</option>
-        <option value="cagr_since_first">Return p.a. since Jan 2021</option>
+        <option value="cagr_since_first" id="rr-since">Return p.a. over the whole period</option>
         <option value="r1y">1-year return (official)</option>
         <option value="r10y">10-year return p.a. (official)</option>
       </select>
@@ -167,8 +167,11 @@ details li { margin-bottom: 4px; }
 
   <section class="card" id="growth">
     <div class="head">
-      <div><h2>Growth of €100 invested at end of January 2021</h2><p class="desc">Unit price rebased to 100 at the fund's first month in the data. Point at the chart to see every fund on that date; pick a fund to highlight it.</p></div>
-      <select class="select" id="fund-pick" aria-label="Highlight fund"></select>
+      <div><h2>Growth of €100 invested at end of <span id="growth-start">—</span></h2><p class="desc">Unit price rebased to 100 at the chosen start (or at a fund's first month, if it started later). Point at the chart to see every fund on that date; pick a fund to highlight it.</p></div>
+      <div class="bar" style="gap:var(--gap-sm)">
+        <select class="select" id="growth-from" aria-label="Start year"></select>
+        <select class="select" id="fund-pick" aria-label="Highlight fund"></select>
+      </div>
     </div>
     <div class="legend" data-legend></div>
     <div class="chart tall" id="growth-chart"></div>
@@ -187,7 +190,7 @@ details li { margin-bottom: 4px; }
     </section>
     <section class="card" id="drawdown">
       <h2>Worst fall from a peak</h2>
-      <p class="desc">Largest drop in unit price from a previous high, month-end data since Jan 2021 (mostly the 2022 bond and stock sell-off). Shows how much a fund can fall before recovering.</p>
+      <p class="desc">Largest drop in unit price from a previous high, month-end data since <span class="since">—</span> (for most funds the 2020 Covid crash or the 2022 bond and stock sell-off). Shows how much a fund can fall before recovering.</p>
       <div class="chart" id="dd-chart"></div>
     </section>
   </div>
@@ -207,7 +210,7 @@ details li { margin-bottom: 4px; }
 
   <section class="card" id="table">
     <h2>All funds</h2>
-    <p class="desc">Click a column to sort. Volatility is the annualised standard deviation of month-end price changes since Jan 2021.</p>
+    <p class="desc">Click a column to sort. Volatility is the annualised standard deviation of month-end price changes since <span class="since">—</span>.</p>
     <div class="scroll">
       <table class="table">
         <thead><tr>
@@ -224,9 +227,9 @@ details li { margin-bottom: 4px; }
     <summary>How to read this and what it leaves out</summary>
     <ul>
       <li>The current month's point is the latest published report, so it moves each week until the month ends.</li>
-      <li>Official returns (year to date, 3 months, 1, 5, 10 years, since launch) are copied from the latest report. Volatility, worst fall, growth of €100 and “return p.a. since Jan 2021” are worked out from month-end unit prices.</li>
+      <li>Official returns (year to date, 3 months, 1, 5, 10 years, since launch) are copied from the latest report. Volatility, worst fall, growth of €100 and “return p.a. over the whole period” are worked out from month-end unit prices, from <span class="since">—</span> or a fund's first month if later. The 2nd pillar goes back to January 2015 and the 3rd to January 2021, as far as each association's archive does, so compare these figures across pillars with care.</li>
       <li data-pillar="2">Fees: in the 2nd pillar the management fee is capped by law (the reports state a maximum of 0.4% of the fund's average annual NAV for 2026) and is already reflected in unit prices.</li>
-      <li data-pillar="2">Fund history follows renamed funds: DSS Poštovej banky became 365.life (2021) and then Kooperativa (2023); NN Index Euro became Rešpekt (Nov 2021); VÚB Generali MIX became SMART (Jun 2022); Allianz PROGRES changed from an equity to an index fund (May 2023). Kooperativa's equity fund (formerly PROSPERITA) stopped being reported in April 2023 and is shown as closed. Kooperativa Svetový launched in August 2025.</li>
+      <li data-pillar="2">Fund history follows renamed and merged funds, listed under today's company: ING became NN (Mar 2015); Aegon merged into NN (Nov 2019), with Aegon SOLID continuing as NN Solid and Aegon INDEX as NN Index Global; AXA became UNIQA (Jan 2021); DSS Poštovej banky became 365.life (Jul 2021) and then Kooperativa (Jun 2023); NN Index became Index Euro (Nov 2019) and then Rešpekt (Nov 2021); VÚB Generali MIX became SMART (Jun 2022); Allianz PROGRES changed from an equity to an index fund (May 2023). Funds shown as closed: Kooperativa BENEFIT (to Nov 2016), NN Tradícia and Aegon VITAL (to Oct 2019), Kooperativa's equity fund, formerly PROSPERITA (to Apr 2023). Kooperativa Svetový launched in August 2025.</li>
       <li data-pillar="2">Rules on how much of your 2nd-pillar savings must or may be held in each fund type depend on your age and current law; check with your pension company or the Social Insurance Agency.</li>
       <li data-pillar="3" hidden>Fees: management and performance fees are already taken out of the unit price, so returns shown are after fees. Entry/exit fees and the fee schedules themselves are not in the reports — compare them in each fund's key information document.</li>
       <li data-pillar="3" hidden>Comfort Life 2020 (Tatra banka) was merged into Comfort Life 2030 in September 2025; it is shown in history but not as an option. “Stabilita príspevkový” was renamed “Stabilita vyvážený” in April 2023 and is treated as one fund.</li>
@@ -238,8 +241,8 @@ details li { margin-bottom: 4px; }
     <h2>About the data</h2>
     <p data-pillar="2"><b>2nd pillar source:</b> Asociácia dôchodkových správcovských spoločností (ADSS), weekly reports “Údaje o dôchodkových fondoch”, published at <a href="https://adss.sk/zhodnotenie-vo-fondoch" rel="noopener">adss.sk/zhodnotenie-vo-fondoch</a>.</p>
     <p data-pillar="3" hidden><b>3rd pillar source:</b> Asociácia doplnkových dôchodkových spoločností (ADDS), weekly reports “Údaje o doplnkových dôchodkových fondoch”, published at <a href="https://adds.sk/zhodnotenie-fondov" rel="noopener">adds.sk/zhodnotenie-fondov</a>.</p>
-    <p>The last report of each month since January 2021 is used; the current month shows the latest report. Updated automatically every week.</p>
-    <p><b>As published by the associations, unchanged:</b> unit values, net asset values and the official returns (year to date, 3 months, 1, 5 and 10 years, since launch). <b>Calculated by this site, not by the associations:</b> growth of €100, return per year since January 2021, volatility, worst fall from a peak, totals by company or fund type, the English fund names, the grouping into fund types and the linking of renamed funds. Amounts may be shown rounded (e.g. €400M).</p>
+    <p>The last report of each month is used, from January 2015 for the 2nd pillar and January 2021 for the 3rd (the start of each association's online archive); the current month shows the latest report. Updated automatically every week.</p>
+    <p><b>As published by the associations, unchanged:</b> unit values, net asset values and the official returns (year to date, 3 months, 1, 5 and 10 years, since launch). <b>Calculated by this site, not by the associations:</b> growth of €100, return per year over the whole period, volatility, worst fall from a peak, totals by company or fund type, the English fund names, the grouping into fund types and the linking of renamed funds. Amounts may be shown rounded (e.g. €400M).</p>
     <p>This site is an independent overview and is not affiliated with or endorsed by ADSS, ADDS or the pension companies. The associations do not guarantee that the information is current, accurate or complete; check the original reports and each company's key information documents before deciding. Past performance does not guarantee future results, and nothing here is investment advice.</p>
     <p>Data last updated: <span class="asof">—</span>.</p>
   </footer>
@@ -254,7 +257,7 @@ details li { margin-bottom: 4px; }
          hasTypes: true, group: 'savings (contributory) funds', short: 'contributory fund', assets: 'Total 3rd-pillar assets' },
   };
   const COLORS = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)', 'var(--c5)', 'var(--c6)', 'var(--c7)', 'var(--c8)'];
-  const S = { pillar: 2, type: 'contributory', rr: 'r5y', hz: 'r1y', pick: '', sortK: 'r1y', sortDir: -1, colorBy: 'company', cats: new Set() };
+  const S = { pillar: 2, type: 'contributory', rr: 'r5y', hz: 'r1y', pick: '', from: '', sortK: 'r1y', sortDir: -1, colorBy: 'company', cats: new Set() };
   const cache = {};
   let D = null; // data of the current pillar: {monthly, summary, annual, companies, cats}
 
@@ -263,6 +266,7 @@ details li { margin-bottom: 4px; }
   const fmtPct = (v, sign = true) => v == null || isNaN(v) ? '–' : (sign && v > 0 ? '+' : '') + d3.format('.2f')(v) + '%';
   const fmtEur = (v) => v == null ? '–' : '€' + d3.format('.3~s')(v).replace('G', 'B');
   const fmtDate = (s) => s ? d3.utcFormat('%-d %b %Y')(new Date(s + 'T00:00:00Z')) : '—';
+  const fmtMonth = (s) => s ? d3.utcFormat('%b %Y')(new Date(s.slice(0, 7) + '-01T00:00:00Z')) : '—';
   const short = (s) => s.replace('Tatra banka DDS', 'Tatra').replace('NN Tatry-Sympatia', 'NN').replace('VÚB Generali', 'VÚB').replace(' (mixed)', '');
   const groupOf = (r) => S.colorBy === 'category' ? r.category : r.company;
   const groups = () => S.colorBy === 'category' ? D.cats.filter((c) => S.cats.size === 0 || S.cats.has(c)).filter((c) => !PILLARS[S.pillar].hasTypes || (S.type === 'payout' ? c === 'Payout' : c !== 'Payout')) : D.companies;
@@ -289,7 +293,8 @@ details li { margin-bottom: 4px; }
     const cfg = PILLARS[p];
     const companies = [...cfg.companies, ...new Set(summary.map((r) => r.company))].filter((c, i, a) => a.indexOf(c) === i && summary.some((r) => r.company === c));
     const cats = [...cfg.cats, ...new Set(summary.map((r) => r.category))].filter((c, i, a) => a.indexOf(c) === i && summary.some((r) => r.category === c));
-    return (cache[p] = { monthly, summary, annual, companies, cats });
+    const start = d3.min(monthly, (r) => r.date);
+    return (cache[p] = { monthly, summary, annual, companies, cats, start });
   }
 
   // ---------------------------------------------------------------- headline
@@ -299,7 +304,7 @@ details li { margin-bottom: 4px; }
     const saving = open.filter((r) => !cfg.hasTypes || r.type === 'contributory');
     const best = (k) => saving.filter((r) => r[k] != null).sort((a, b) => b[k] - a[k])[0];
     const b5 = best('r5y'), b1 = best('r1y');
-    const calm = saving.filter((r) => r.first_month === '2021-01' && r.volatility != null).sort((a, b) => a.volatility - b.volatility)[0];
+    const calm = saving.filter((r) => r.first_month === D.start.slice(0, 7) && r.volatility != null).sort((a, b) => a.volatility - b.volatility)[0];
     const dates = [...new Set(D.monthly.map((r) => r.date))].sort();
     const sumAt = (d) => d3.sum(D.monthly.filter((r) => r.date === d), (r) => r.nav);
     const last = dates[dates.length - 1];
@@ -313,6 +318,8 @@ details li { margin-bottom: 4px; }
     $('#k-best5').textContent = b5 ? fmtPct(b5.r5y) : '—'; $('#k-best5n').textContent = b5 ? b5.fund : '—';
     $('#k-count').textContent = open.length; $('#k-companies').textContent = new Set(open.map((r) => r.company)).size;
     $$('.asof').forEach((e) => { e.textContent = fmtDate(last); });
+    $$('.since').forEach((e) => { e.textContent = fmtMonth(D.start); });
+    $('#rr-since').textContent = 'Return p.a. since ' + fmtMonth(D.start);
   }
 
   function drawControls() {
@@ -333,6 +340,10 @@ details li { margin-bottom: 4px; }
       return b;
     }));
     $$('[data-legend]').forEach((lg) => lg.replaceChildren(...groups().map((g) => { const s = el('span'); const i = el('i'); i.style.background = keyColor(g); s.append(i, document.createTextNode(g)); return s; })));
+    const years = [...new Set(D.monthly.map((r) => r.date.slice(0, 4)))].sort();
+    const from = $('#growth-from');
+    from.replaceChildren(...years.slice(0, -1).map((y, i) => new Option(i === 0 ? 'From ' + fmtMonth(D.start) : 'From ' + y, i === 0 ? '' : y)));
+    from.value = S.from;
     const pick = $('#fund-pick');
     pick.replaceChildren(new Option('Highlight a fund…', ''), ...sel(D.summary).map((r) => new Option(r.fund, r.fund)));
     pick.value = S.pick;
@@ -341,7 +352,7 @@ details li { margin-bottom: 4px; }
   // ---------------------------------------------------------------- charts
   function drawScatter() {
     const box = $('#scatter');
-    const labels = { r5y: '5-year return p.a.', cagr_since_first: 'Return p.a. since Jan 2021', r1y: '1-year return', r10y: '10-year return p.a.' };
+    const labels = { r5y: '5-year return p.a.', cagr_since_first: 'Return p.a. since ' + fmtMonth(D.start), r1y: '1-year return', r10y: '10-year return p.a.' };
     const rows = sel(D.summary).filter((r) => r.active === 'yes' && r[S.rr] != null && r.volatility != null).sort((a, b) => b.nav - a.nav);
     if (!rows.length) { box.replaceChildren(el('div', 'err', 'No fund has this figure yet.')); return; }
     const W = box.clientWidth, H = 420, m = { t: 14, r: 20, b: 44, l: 52 };
@@ -383,13 +394,16 @@ details li { margin-bottom: 4px; }
 
   function drawGrowth() {
     const box = $('#growth-chart');
-    const rows = sel(D.monthly);
+    const fromDate = S.from ? S.from + '-01' : '';
+    const rows = sel(D.monthly).filter((r) => r.date >= fromDate);
     if (!rows.length) { box.replaceChildren(el('div', 'err', 'No funds selected.')); return; }
-    const series = d3.groups(rows, (r) => r.fund).map(([fund, v]) => ({ fund, company: v[0].company, category: v[0].category, pts: v.map((r) => ({ d: new Date(r.date + 'T00:00:00Z'), v: r.index })) }));
+    const startRow = d3.min(rows, (r) => r.date);
+    $('#growth-start').textContent = fmtMonth(startRow);
+    const series = d3.groups(rows, (r) => r.fund).map(([fund, v]) => { v.sort((a, b) => a.date.localeCompare(b.date)); const base = v[0].price; return { fund, company: v[0].company, category: v[0].category, pts: v.map((r) => ({ d: new Date(r.date + 'T00:00:00Z'), v: r.price / base * 100 })) }; });
     const W = box.clientWidth, H = 420, m = { t: 14, r: 16, b: 30, l: 44 };
     const x = d3.scaleUtc().domain(d3.extent(rows, (r) => new Date(r.date + 'T00:00:00Z'))).range([m.l, W - m.r]);
-    const y = d3.scaleLinear().domain(d3.extent(rows, (r) => r.index)).nice().range([H - m.b, m.t]);
-    const svg = d3.create('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', 'Line chart of €100 invested in each fund since January 2021');
+    const y = d3.scaleLinear().domain(d3.extent(series.flatMap((s) => s.pts), (p) => p.v)).nice().range([H - m.b, m.t]);
+    const svg = d3.create('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', 'Line chart of €100 invested in each fund since ' + fmtMonth(startRow));
     svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(Math.max(3, Math.floor(W / 110))).tickFormat(d3.utcFormat('%Y')));
     svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(6)).call((g) => g.selectAll('.tick line').clone().attr('x2', W - m.l - m.r).attr('stroke', 'var(--chart-grid)'));
     svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(100)).attr('y2', y(100)).style('stroke', 'var(--chart-ref)').style('stroke-dasharray', '4 3');
@@ -516,7 +530,7 @@ details li { margin-bottom: 4px; }
   }
 
   async function show(p) {
-    S.pillar = p; S.cats.clear(); S.pick = ''; S.type = 'contributory';
+    S.pillar = p; S.cats.clear(); S.pick = ''; S.from = ''; S.type = 'contributory';
     try { D = await load(p); }
     catch (e) {
       console.error(e);
@@ -535,6 +549,7 @@ details li { margin-bottom: 4px; }
   $('#rr-metric').addEventListener('change', (e) => { S.rr = e.target.value; drawScatter(); });
   $('#hz-metric').addEventListener('change', (e) => { S.hz = e.target.value; drawHorizons(); });
   $('#fund-pick').addEventListener('change', (e) => { S.pick = e.target.value; drawGrowth(); });
+  $('#growth-from').addEventListener('change', (e) => { S.from = e.target.value; drawGrowth(); });
   $$('.table th').forEach((th) => th.addEventListener('click', () => {
     const k = th.dataset.k;
     S.sortDir = S.sortK === k ? -S.sortDir : (['fund', 'category', 'volatility'].includes(k) ? 1 : -1);

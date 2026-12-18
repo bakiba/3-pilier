@@ -5,14 +5,16 @@ Usage:
   python3 scripts/update_data.py --pillar 2 site/data/pillar2   # 2nd pillar (ADSS, starobné dôchodkové sporenie)
   python3 scripts/update_data.py --pillar 3 site/data/pillar3   # 3rd pillar (ADDS, doplnkové dôchodkové sporenie)
 
-For the chosen pillar it downloads the last published report of every month since
-January 2021, parses every fund, and writes monthly.json, summary.json, annual.json and
-report.json into the output folder. Nothing is written if the parsed data looks incomplete.
+For the chosen pillar it downloads the last published report of every month since the
+start of the association's archive (Jan 2015 for the 2nd pillar, Jan 2021 for the 3rd),
+parses every fund, and writes monthly.json, summary.json, annual.json and report.json
+into the output folder. Nothing is written if the parsed data looks incomplete.
 Needs Python 3 and `pdftotext` (poppler-utils).
 """
 import argparse, datetime as dt, html, json, math, os, re, subprocess, sys, tempfile, urllib.request
 
-START = "2021-01"
+P2_START = "2015-01"  # ADSS archive starts in Jan 2015
+P3_START = "2021-01"  # ADDS archive starts in Jan 2021
 
 
 # ----------------------------------------------------------------------------- helpers
@@ -42,11 +44,11 @@ def pdf_text(path):
     return subprocess.run(["pdftotext", "-layout", path, "-"], capture_output=True, text=True, check=True).stdout
 
 
-def month_ends(dated_urls):
-    """{date: url} -> sorted [(date, url)] keeping the last report of each month since START."""
+def month_ends(dated_urls, start):
+    """{date: url} -> sorted [(date, url)] keeping the last report of each month since start (YYYY-MM)."""
     last = {}
     for d in sorted(dated_urls):
-        if d[:7] >= START:
+        if d[:7] >= start:
             last[d[:7]] = d
     return [(d, dated_urls[d]) for d in sorted(last.values())]
 
@@ -171,7 +173,7 @@ def p3_reports(pdf_dir):
                 break
             day -= dt.timedelta(days=1)
         m = nxt
-    return month_ends(dated)
+    return month_ends(dated, P3_START)
 
 
 def p3_norm(raw):
@@ -210,9 +212,13 @@ def p3_parse(path, unknown):
 # ----------------------------------------------------------------------------- 2nd pillar (ADSS)
 P2_ARCHIVE = "https://adss.sk/zhodnotenie-vo-fondoch?year={}"
 # (pattern on "company | fund" as printed in the report, company, English fund name, fund type)
-# Earlier names are listed so that renamed funds keep one continuous history (checked by unit-price continuity):
-# DSS Poštovej banky -> 365.life (Jul 2021) -> KOOPERATIVA (Jun 2023); NN Index Euro -> Rešpekt (Nov 2021);
-# VÚB Generali MIX -> SMART (Jun 2022); Allianz PROGRES akciový -> indexový (May 2023).
+# Earlier names are listed so that renamed and merged funds keep one continuous history (each link checked by
+# unit-price and asset continuity). The company shown is today's:
+#   ING -> NN (Mar 2015); Aegon merged into NN (Nov 2019): Aegon SOLID continues as NN Solid, Aegon INDEX as
+#   NN Index Global, while NN Tradícia and Aegon VITAL ended; NN Index -> Index Euro (Nov 2019) -> Rešpekt (Nov 2021);
+#   AXA -> UNIQA (Jan 2021); DSS Poštovej banky -> 365.life (Jul 2021) -> KOOPERATIVA (Jun 2023), its BENEFIT fund
+#   ended Nov 2016 and PROSPERITA Apr 2023; VÚB Generali MIX -> SMART (Jun 2022);
+#   Allianz PROGRES akciový -> indexový (May 2023).
 P2_FUNDS = [
     (r'Allianz.*\|.*GARANT', 'Allianz', 'GARANT bond', 'Guaranteed bond'),
     (r'Allianz.*\|.*PROGRES', 'Allianz', 'PROGRES index', 'Index'),
@@ -220,14 +226,18 @@ P2_FUNDS = [
     (r'(Poštovej|365\.life|KOOPERATIVA).*\|.*(dlhopis|STABILITA)', 'Kooperativa', 'Bond', 'Guaranteed bond'),
     (r'(Poštovej|365\.life|KOOPERATIVA).*\|.*(PERSPEKT|indexov)', 'Kooperativa', 'ESG index', 'Index'),
     (r'(Poštovej|365\.life).*\|.*(PROSPERITA|akciov)', 'Kooperativa', 'Equity', 'Equity'),
-    (r'(?i)^NN.*\|.*Solid', 'NN', 'Solid bond', 'Guaranteed bond'),
-    (r'^NN.*\|.*Harm', 'NN', 'Harmónia mixed', 'Mixed'),
-    (r'^NN.*\|.*Dynamika', 'NN', 'Dynamika equity', 'Equity'),
-    (r'^NN.*\|.*(Index Euro|Rešpekt)', 'NN', 'Rešpekt equity', 'Equity'),
+    (r'Poštovej.*\|.*BENEFIT', 'Kooperativa', 'BENEFIT mixed', 'Mixed'),
+    (r'(?i)^(NN|Aegon).*\|.*Solid', 'NN', 'Solid bond', 'Guaranteed bond'),
+    (r'^(NN|ING).*\|.*Tradícia', 'NN', 'Tradícia bond', 'Guaranteed bond'),
+    (r'^Aegon.*\|.*VITAL', 'NN', 'VITAL equity (ex-Aegon)', 'Equity'),
+    (r'^Aegon.*\|.*INDEX', 'NN', 'Index Global', 'Index'),
+    (r'^(NN|ING).*\|.*Harm', 'NN', 'Harmónia mixed', 'Mixed'),
+    (r'^(NN|ING).*\|.*Dynamika', 'NN', 'Dynamika equity', 'Equity'),
+    (r'^(NN|ING).*\|.*(Index Euro|Rešpekt|Index indexov)', 'NN', 'Rešpekt equity', 'Equity'),
     (r'^NN.*\|.*Index Global', 'NN', 'Index Global', 'Index'),
-    (r'UNIQA.*\|.*Dlhopis', 'UNIQA', 'Bond', 'Guaranteed bond'),
-    (r'UNIQA.*\|.*Akciov', 'UNIQA', 'Equity', 'Equity'),
-    (r'UNIQA.*\|.*Indexov', 'UNIQA', 'Index', 'Index'),
+    (r'^(AXA|UNIQA).*\|.*Dlhopis', 'UNIQA', 'Bond', 'Guaranteed bond'),
+    (r'^(AXA|UNIQA).*\|.*Akciov', 'UNIQA', 'Equity', 'Equity'),
+    (r'^(AXA|UNIQA).*\|.*Indexov', 'UNIQA', 'Index', 'Index'),
     (r'VÚB.*\|.*KLASIK', 'VÚB Generali', 'KLASIK bond', 'Guaranteed bond'),
     (r'VÚB.*\|.*(MIX|SMART)', 'VÚB Generali', 'SMART innovative', 'Mixed'),
     (r'VÚB.*\|.*PROFIT', 'VÚB Generali', 'PROFIT equity', 'Equity'),
@@ -237,7 +247,7 @@ P2_FUNDS = [
 
 def p2_reports(pdf_dir):
     dated = {}
-    for year in range(int(START[:4]), dt.date.today().year + 1):
+    for year in range(int(P2_START[:4]), dt.date.today().year + 1):
         page = fetch(P2_ARCHIVE.format(year))
         for m in re.finditer(r'<a[^>]*href="([^"]*\.pdf)"[^>]*>(.*?)</a>', page, re.S):
             text = re.sub(r'\s+', ' ', re.sub('<[^>]+>', ' ', html.unescape(m.group(2)))).strip()
@@ -246,7 +256,7 @@ def p2_reports(pdf_dir):
                 continue
             u = m.group(1)
             dated[f'{d[3]}-{d[2]}-{d[1]}'] = u if u.startswith('http') else 'https://adss.sk/' + u.lstrip('/')
-    return month_ends(dated)
+    return month_ends(dated, P2_START)
 
 
 def p2_parse(path, unknown):
@@ -276,9 +286,9 @@ def p2_parse(path, unknown):
 
 
 PILLARS = {
-    2: dict(reports=p2_reports, parse=p2_parse, min_funds=15,
+    2: dict(reports=p2_reports, parse=p2_parse, min_funds=15, min_months=144,
             source="ADSS – Asociácia dôchodkových správcovských spoločností (https://adss.sk/zhodnotenie-vo-fondoch), weekly reports 'Údaje o dôchodkových fondoch'"),
-    3: dict(reports=p3_reports, parse=p3_parse, min_funds=20,
+    3: dict(reports=p3_reports, parse=p3_parse, min_funds=20, min_months=72,
             source="ADDS – Asociácia doplnkových dôchodkových spoločností (https://adds.sk/zhodnotenie-fondov), weekly reports 'Údaje o doplnkových dôchodkových fondoch'"),
 }
 
@@ -314,7 +324,7 @@ def build(pillar, out_dir):
 
     last = reports[-1][0]
     last_year = last[:4]
-    if len(reports) < 72 or len(funds) < cfg["min_funds"]:
+    if len(reports) < cfg["min_months"] or len(funds) < cfg["min_funds"]:
         sys.exit(f"ERROR: only {len(reports)} reports / {len(funds)} funds parsed - leaving data unchanged")
 
     monthly, summary, annual = [], [], []
