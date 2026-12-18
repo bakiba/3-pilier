@@ -19,6 +19,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      pillar2: ${{ steps.p2.outcome }}
+      pillar3: ${{ steps.p3.outcome }}
     steps:
       - uses: actions/checkout@v6
 
@@ -26,9 +29,19 @@ jobs:
         if: github.event_name != 'push'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
 
-      - name: Download latest ADDS reports and rebuild data
+      # Each pillar is updated on its own: if one source fails, its previous data stays
+      # on the site, the other pillar is still published, and the run is marked failed below.
+      - name: Update 2nd pillar (ADSS)
+        id: p2
         if: github.event_name != 'push'
-        run: python3 scripts/update_data.py site/data
+        continue-on-error: true
+        run: python3 scripts/update_data.py --pillar 2 site/data/pillar2
+
+      - name: Update 3rd pillar (ADDS)
+        id: p3
+        if: github.event_name != 'push'
+        continue-on-error: true
+        run: python3 scripts/update_data.py --pillar 3 site/data/pillar3
 
       - name: Commit updated data
         if: github.event_name != 'push'
@@ -39,7 +52,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "No data changes."
           else
-            git commit -m "Data update: ADDS report $(jq -r .latest_report site/data/report.json)"
+            git commit -m "Data update: 2nd pillar $(jq -r .latest_report site/data/pillar2/report.json), 3rd pillar $(jq -r .latest_report site/data/pillar3/report.json)"
             git push
           fi
 
@@ -58,3 +71,12 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+
+  report:
+    needs: [build, deploy]
+    if: always() && (needs.build.outputs.pillar2 == 'failure' || needs.build.outputs.pillar3 == 'failure')
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::Data update failed - 2nd pillar: ${{ needs.build.outputs.pillar2 }}, 3rd pillar: ${{ needs.build.outputs.pillar3 }}. The site still shows the previous data for the failed pillar; see the build job log."
+          exit 1

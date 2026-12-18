@@ -1,14 +1,80 @@
 #!/usr/bin/env python3
-"""ADDS pension-fund data updater for the GitHub Pages site.
-Usage: python3 scripts/update_data.py site/data
-Downloads the last ADDS report of every month (Jan 2021 -> today), parses all funds,
-and writes monthly.json, summary.json, annual.json and report.json into <workdir>.
-Month-end reports up to Nov 2026 are listed below; later ones are found by probing
-https://adds.m7.sk/storage/adds_YY_MM_DD.pdf for each day of the month, newest first.
-"""
-import re, sys, os, json, math, subprocess, datetime as dt, urllib.request
+"""Pension-fund data updater for the piliere-sk GitHub Pages site.
 
-KNOWN = """2021-01-29 https://adds.sk/preview-file/ADDS_21_01_29.pdf
+Usage:
+  python3 scripts/update_data.py --pillar 2 site/data/pillar2   # 2nd pillar (ADSS, starobné dôchodkové sporenie)
+  python3 scripts/update_data.py --pillar 3 site/data/pillar3   # 3rd pillar (ADDS, doplnkové dôchodkové sporenie)
+
+For the chosen pillar it downloads the last published report of every month since
+January 2021, parses every fund, and writes monthly.json, summary.json, annual.json and
+report.json into the output folder. Nothing is written if the parsed data looks incomplete.
+Needs Python 3 and `pdftotext` (poppler-utils).
+"""
+import argparse, datetime as dt, html, json, math, os, re, subprocess, sys, tempfile, urllib.request
+
+START = "2021-01"
+
+
+# ----------------------------------------------------------------------------- helpers
+def fetch(url, path=None, timeout=40):
+    """Download url. With path: save a PDF there and return True/False. Without: return text."""
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "piliere-sk updater (+https://github.com/bakiba/piliere-sk)"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = r.read()
+        if path is None:
+            return data.decode("utf-8", "replace")
+        if data[:4] == b"%PDF":
+            open(path, "wb").write(data)
+            return True
+    except Exception as e:
+        if path is None:
+            raise
+        print(f"WARN download failed {url}: {e}", file=sys.stderr)
+    return False if path else None
+
+
+num = lambda s: float(s.replace("\xa0", "").replace(" ", "").replace(",", ".").replace("€", "").replace("%", ""))
+pct = lambda s: float(s.replace(",", "."))
+
+
+def pdf_text(path):
+    return subprocess.run(["pdftotext", "-layout", path, "-"], capture_output=True, text=True, check=True).stdout
+
+
+def month_ends(dated_urls):
+    """{date: url} -> sorted [(date, url)] keeping the last report of each month since START."""
+    last = {}
+    for d in sorted(dated_urls):
+        if d[:7] >= START:
+            last[d[:7]] = d
+    return [(d, dated_urls[d]) for d in sorted(last.values())]
+
+
+def header_columns(line):
+    """Character positions where the 3m / 1y / 5y / 10y return columns end, from a report header line."""
+    cols = {}
+    for key, pat in (("3m", r"3 mesiace"), ("1y", r"(?<!\d)1 rok(?!ov)"), ("5y", r"5 rokov p\.a\.?"), ("10y", r"10 rokov p\.a\.?")):
+        m = re.search(pat, line)
+        if m:
+            cols[key] = m.end()
+    return cols if len(cols) == 4 else None
+
+
+def official_returns(tail_line, cols):
+    """Map the % values of a fund row to ytd / 3m / 1y / 5y / 10y / inception using header positions."""
+    toks = [(m.end(), pct(m.group(1))) for m in re.finditer(r"(-?\d+,\d+)%", tail_line)]
+    toks = [t for t in toks if t[0] > cols["3m"] - 40]  # skip fee columns left of the returns block
+    if not toks:
+        return None
+    out = {"ytd": toks[0][1], "inception": toks[-1][1]}
+    for end, v in toks[1:-1]:
+        out[min(cols, key=lambda c: abs(cols[c] - end))] = v
+    return out
+
+
+# ----------------------------------------------------------------------------- 3rd pillar (ADDS)
+P3_KNOWN = """2021-01-29 https://adds.sk/preview-file/ADDS_21_01_29.pdf
 2021-02-26 https://adds.sk/preview-file/ADDS_21_02_26.pdf
 2021-03-26 https://adds.sk/preview-file/ADDS_21_03_26.pdf
 2021-04-30 https://adds.sk/preview-file/ADDS_21_04_30.pdf
@@ -79,123 +145,231 @@ KNOWN = """2021-01-29 https://adds.sk/preview-file/ADDS_21_01_29.pdf
 2026-09-25 https://adds.m7.sk/storage/adds_26_09_25.pdf
 2026-10-30 https://adds.m7.sk/storage/adds_26_10_30.pdf
 2026-11-27 https://adds.m7.sk/storage/adds_26_11_27.pdf"""
-PATTERN = "https://adds.m7.sk/storage/adds_{:%y_%m_%d}.pdf"
-import tempfile
-OUT = sys.argv[1]; os.makedirs(OUT, exist_ok=True)
-PDF = os.environ.get("PDF_CACHE") or tempfile.mkdtemp(prefix="adds_pdf_"); os.makedirs(PDF, exist_ok=True)
+P3_PATTERN = "https://adds.m7.sk/storage/adds_{:%y_%m_%d}.pdf"
+P3_COMP = [("Doplnková dôchodková spoločnosť Tatra banky", "Tatra banka DDS"), ("NN Tatry", "NN Tatry-Sympatia"),
+           ("Stabilita", "Stabilita"), ("STABILITA", "Stabilita"), ("UNIQA", "UNIQA")]
+P3_EN = {'Comfort life 2070': 'Comfort Life 2070', 'Comfort life 2060': 'Comfort Life 2060', 'Comfort life 2050': 'Comfort Life 2050',
+         'Comfort life 2040': 'Comfort Life 2040', 'Comfort life 2030': 'Comfort Life 2030', 'Comfort life 2020': 'Comfort Life 2020',
+         'Konzervatívny': 'Conservative', 'Rastový': 'Growth', 'Vyvážený': 'Balanced', 'Indexový': 'Index', 'konzervatívny': 'Conservative',
+         'vyvážený': 'Balanced', 'akciový': 'Equity', 'indexový': 'Index', 'Príspevkový': 'Contributory (mixed)', 'Globálny akciový': 'Global Equity',
+         'Indexový globálny': 'Global Index', 'Dôchodkový výplatný': 'Payout', 'výplatný': 'Payout', 'Výplatný': 'Payout'}
+P3_CAT = {'Conservative': 'Conservative', 'Contributory (mixed)': 'Balanced', 'Balanced': 'Balanced', 'Growth': 'Growth', 'Equity': 'Equity',
+          'Global Equity': 'Equity', 'Index': 'Index', 'Global Index': 'Index', 'Payout': 'Payout'}
 
-def fetch(url, path):
-    try:
-        with urllib.request.urlopen(url, timeout=30) as r:
-            data = r.read()
-        if r.status == 200 and data[:4] == b"%PDF":
-            open(path, "wb").write(data); return True
-    except Exception:
-        pass
-    return False
 
-def month_end_reports():
-    found = []
-    for line in KNOWN.strip().splitlines():
-        d, u = line.split()
-        p = os.path.join(PDF, d + ".pdf")
-        if os.path.exists(p) or fetch(u, p): found.append((d, u))
-        else: print("WARN could not download", u, file=sys.stderr)
+def p3_reports(pdf_dir):
+    dated = dict(line.split() for line in P3_KNOWN.strip().splitlines())
     today = dt.date.today()
     m = dt.date(2026, 12, 1)
-    while m <= today:
+    while m <= today:  # months after the embedded list: probe newest day first
         nxt = (m.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
         day = min(today, nxt - dt.timedelta(days=1))
         while day >= m:
-            u = PATTERN.format(day); p = os.path.join(PDF, day.isoformat() + ".pdf")
-            if fetch(u, p): found.append((day.isoformat(), u)); break
+            u = P3_PATTERN.format(day)
+            if fetch(u, os.path.join(pdf_dir, day.isoformat() + ".pdf")):
+                dated[day.isoformat()] = u
+                break
             day -= dt.timedelta(days=1)
         m = nxt
-    return found
+    return month_ends(dated)
 
-COMP = [("Doplnková dôchodková spoločnosť Tatra banky", "Tatra banka DDS"), ("NN Tatry", "NN Tatry-Sympatia"),
-        ("Stabilita", "Stabilita"), ("STABILITA", "Stabilita"), ("UNIQA", "UNIQA")]
-EN = {'Comfort life 2070':'Comfort Life 2070','Comfort life 2060':'Comfort Life 2060','Comfort life 2050':'Comfort Life 2050','Comfort life 2040':'Comfort Life 2040','Comfort life 2030':'Comfort Life 2030','Comfort life 2020':'Comfort Life 2020',
- 'Konzervatívny':'Conservative','Rastový':'Growth','Vyvážený':'Balanced','Indexový':'Index','konzervatívny':'Conservative','vyvážený':'Balanced','akciový':'Equity','indexový':'Index',
- 'Príspevkový':'Contributory (mixed)','Globálny akciový':'Global Equity','Indexový globálny':'Global Index','Dôchodkový výplatný':'Payout','výplatný':'Payout','Výplatný':'Payout'}
-CAT = {'Conservative':'Conservative','Contributory (mixed)':'Balanced','Balanced':'Balanced','Growth':'Growth','Equity':'Equity','Global Equity':'Equity','Index':'Index','Global Index':'Index','Payout':'Payout'}
-num = lambda s: float(s.replace('\xa0','').replace(' ','').replace(',','.').replace('€','').replace('%',''))
-pct = lambda s: float(s.replace(',', '.'))
 
-def norm(raw):
-    n = raw.replace('*','').strip().replace(',','').replace('Prispevkovy','Príspevkový').replace('Prispevkový','Príspevkový')
-    n = n.replace('Stabilita príspevkový','Stabilita vyvážený príspevkový')
-    n = re.sub(r'\s+',' ',n).replace(' d.d.f.','').replace(' príspevkový','').replace('Stabilita ','')
+def p3_norm(raw):
+    n = raw.replace('*', '').strip().replace(',', '').replace('Prispevkovy', 'Príspevkový').replace('Prispevkový', 'Príspevkový')
+    n = n.replace('Stabilita príspevkový', 'Stabilita vyvážený príspevkový')
+    n = re.sub(r'\s+', ' ', n).replace(' d.d.f.', '').replace(' príspevkový', '').replace('Stabilita ', '')
     m = re.match(r'Comfort [lL]ife (\d{4})', n)
-    if m: return 'Comfort life ' + m.group(1)
-    return n
+    return 'Comfort life ' + m.group(1) if m else n
 
-def parse(path):
-    t = subprocess.run(['pdftotext','-layout',path,'-'],capture_output=True,text=True).stdout
-    typ = None; cols = None; out = []
-    for line in t.splitlines():
-        if line.startswith('Príspevkové'): typ='contributory'; continue
-        if line.startswith('Výplatné'): typ='payout'; continue
-        if 'p.a.' in line and '5 rokov' in line and '10 rokov' in line:
-            cols = {'3m': line.index('3 mesiace')+9, '1y': line.index('1 rok')+5, '5y': line.index('5 rokov p.a.')+12, '10y': line.index('10 rokov p.a.')+13}
-        comp = next((c for p,c in COMP if line.startswith(p)), None)
-        if not comp or not typ: continue
+
+def p3_parse(path, unknown):
+    typ = cols = None
+    out = []
+    for line in pdf_text(path).splitlines():
+        if line.startswith('Príspevkové'): typ = 'contributory'; continue
+        if line.startswith('Výplatné'): typ = 'payout'; continue
+        cols = header_columns(line) or cols
+        comp = next((c for p, c in P3_COMP if line.startswith(p)), None)
+        if not comp or not typ:
+            continue
         m = re.search(r'\s(0,\d{4,6})\s*€?\s+([\d ]+,\d{2})\s*€(.*)$', line)
-        if not m: print('WARN unparsed line:', line.strip(), file=sys.stderr); continue
-        left = re.sub(r'^(Doplnková dôchodková spoločnosť Tatra banky, a\.s\.|NN Tatry - Sympatia, d\.d\.s\., a\.s\.?|S[tT][aA][bB][iI][lL][iI][tT][aA], d\.d\.s\., a\.s\.?|UNIQA d\.d\.s\., a\.s\.)\s*','', line[:m.start()].strip())
-        toks = [(mm.end(), pct(mm.group(1))) for mm in re.finditer(r'(-?\d+,\d{2})%', line)]
-        off = None
-        if cols and toks:
-            off = {'ytd': toks[0][1], 'inception': toks[-1][1]}
-            for e, v in toks[1:-1]: off[min(cols, key=lambda c: abs(cols[c]-e))] = v
-        out.append(dict(type=typ, company=comp, sk=norm(left), price=num(m.group(1)), nav=num(m.group(2)),
-                        ytd=toks[0][1] if toks else None, official=off))
+        if not m:
+            print('WARN unparsed line:', line.strip(), file=sys.stderr); continue
+        left = re.sub(r'^(Doplnková dôchodková spoločnosť Tatra banky, a\.s\.|NN Tatry - Sympatia, d\.d\.s\., a\.s\.?|S[tT][aA][bB][iI][lL][iI][tT][aA], d\.d\.s\., a\.s\.?|UNIQA d\.d\.s\., a\.s\.)\s*', '', line[:m.start()].strip())
+        sk = p3_norm(left)
+        en = P3_EN.get(sk)
+        if en is None:
+            en = sk; unknown.add(comp + ' | ' + left)
+        cat = 'Lifecycle' if en.startswith('Comfort') else P3_CAT.get(en, 'Other')
+        ytd = re.match(r'\s*(-?\d+,\d+)%', m.group(3))
+        out.append(dict(type=typ, company=comp, name=en, sk=sk, category=cat, price=num(m.group(1)), nav=num(m.group(2)),
+                        ytd=pct(ytd.group(1)) if ytd else None, official=official_returns(line, cols) if cols else None))
     return out
 
-reports = month_end_reports()
-reports.sort()
-funds = {}; unknown = set()
-for d, u in reports:
-    for x in parse(os.path.join(PDF, d + '.pdf')):
-        en = EN.get(x['sk'])
-        if en is None: en = x['sk']; unknown.add(x['company'] + ' | ' + x['sk'])
-        cat = 'Lifecycle' if en.startswith('Comfort') else CAT.get(en, 'Other')
-        fid = x['company'] + ' – ' + en
-        f = funds.setdefault(fid, dict(fund=fid, company=x['company'], name=en, sk=x['sk'], type=x['type'], category=cat, series=[], ytd={}, official=None))
-        f['series'].append((d, x['price'], round(x['nav'])))
-        f['ytd'][d] = x['ytd']; f['official'] = x['official']
-last = reports[-1][0]; last_year = last[:4]
-monthly, summary, annual = [], [], []
-for f in sorted(funds.values(), key=lambda f: (f['type'], f['company'], f['name'])):
-    s = f['series']; base = s[0][1]; p = [q[1] for q in s]
-    for d, pr, nv in s:
-        monthly.append(dict(date=d, fund=f['fund'], company=f['company'], type=f['type'], category=f['category'], price=pr, nav=nv, index=round(pr/base*100, 3)))
-    rets = [p[i]/p[i-1]-1 for i in range(1, len(p))]
-    vol = None
-    if len(rets) >= 12:
-        mu = sum(rets)/len(rets); vol = round(math.sqrt(sum((q-mu)**2 for q in rets)/(len(rets)-1))*math.sqrt(12)*100, 2)
-    pk = p[0]; dd = 0
-    for v in p: pk = max(pk, v); dd = min(dd, v/pk-1)
-    yrs = (dt.date.fromisoformat(s[-1][0]) - dt.date.fromisoformat(s[0][0])).days/365.25
-    cagr = round(((p[-1]/p[0])**(1/yrs)-1)*100, 2) if yrs >= 1 else None
-    active = s[-1][0] == last
-    o = (f['official'] or {}) if active else {}
-    summary.append(dict(fund=f['fund'], company=f['company'], fund_name=f['name'], fund_name_sk=f['sk'], type=f['type'], category=f['category'],
-        active='yes' if active else 'no (closed or merged)', price=p[-1], nav=s[-1][2], ytd=o.get('ytd'), r3m=o.get('3m'), r1y=o.get('1y'),
-        r5y=o.get('5y'), r10y=o.get('10y'), since_inception=o.get('inception'), cagr_since_first=cagr, volatility=vol,
-        max_drawdown=round(dd*100, 2), first_month=s[0][0][:7], last_date=s[-1][0]))
-    first_year = s[0][0][:4]
-    for d, pr, nv in s:
-        if d[5:7] == '12' and d[:4] < last_year and f['ytd'].get(d) is not None:
-            y = d[:4]
-            partial = y == first_year and s[0][0][5:7] != '01'
-            annual.append(dict(fund=f['fund'], company=f['company'], type=f['type'], category=f['category'], year=y, ret=f['ytd'][d], partial='yes' if partial else 'no'))
-if len(reports) < 72 or len(funds) < 20:
-    sys.exit(f"ERROR: only {len(reports)} reports / {len(funds)} funds parsed - leaving data unchanged")
-src = {"source": "ADDS – Asociácia doplnkových dôchodkových spoločností (https://adds.sk), weekly reports 'Údaje o doplnkových dôchodkových fondoch'",
-       "latest_report": last, "generated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
-for name, rows in (("monthly", monthly), ("summary", summary), ("annual", annual)):
-    json.dump(dict(src, rows=rows), open(os.path.join(OUT, name + ".json"), "w"), ensure_ascii=False, separators=(",", ":"))
-rep = dict(latest_report=last, latest_url=reports[-1][1], months=len(reports), funds=len(funds), unknown_funds=sorted(unknown))
-json.dump(rep, open(os.path.join(OUT, 'report.json'), 'w'), ensure_ascii=False, indent=1)
-print(json.dumps(rep, ensure_ascii=False))
+
+# ----------------------------------------------------------------------------- 2nd pillar (ADSS)
+P2_ARCHIVE = "https://adss.sk/zhodnotenie-vo-fondoch?year={}"
+# (pattern on "company | fund" as printed in the report, company, English fund name, fund type)
+# Earlier names are listed so that renamed funds keep one continuous history (checked by unit-price continuity):
+# DSS Poštovej banky -> 365.life (Jul 2021) -> KOOPERATIVA (Jun 2023); NN Index Euro -> Rešpekt (Nov 2021);
+# VÚB Generali MIX -> SMART (Jun 2022); Allianz PROGRES akciový -> indexový (May 2023).
+P2_FUNDS = [
+    (r'Allianz.*\|.*GARANT', 'Allianz', 'GARANT bond', 'Guaranteed bond'),
+    (r'Allianz.*\|.*PROGRES', 'Allianz', 'PROGRES index', 'Index'),
+    (r'\|.*Svetov', 'Kooperativa', 'Svetový index', 'Index'),
+    (r'(Poštovej|365\.life|KOOPERATIVA).*\|.*(dlhopis|STABILITA)', 'Kooperativa', 'Bond', 'Guaranteed bond'),
+    (r'(Poštovej|365\.life|KOOPERATIVA).*\|.*(PERSPEKT|indexov)', 'Kooperativa', 'ESG index', 'Index'),
+    (r'(Poštovej|365\.life).*\|.*(PROSPERITA|akciov)', 'Kooperativa', 'Equity', 'Equity'),
+    (r'(?i)^NN.*\|.*Solid', 'NN', 'Solid bond', 'Guaranteed bond'),
+    (r'^NN.*\|.*Harm', 'NN', 'Harmónia mixed', 'Mixed'),
+    (r'^NN.*\|.*Dynamika', 'NN', 'Dynamika equity', 'Equity'),
+    (r'^NN.*\|.*(Index Euro|Rešpekt)', 'NN', 'Rešpekt equity', 'Equity'),
+    (r'^NN.*\|.*Index Global', 'NN', 'Index Global', 'Index'),
+    (r'UNIQA.*\|.*Dlhopis', 'UNIQA', 'Bond', 'Guaranteed bond'),
+    (r'UNIQA.*\|.*Akciov', 'UNIQA', 'Equity', 'Equity'),
+    (r'UNIQA.*\|.*Indexov', 'UNIQA', 'Index', 'Index'),
+    (r'VÚB.*\|.*KLASIK', 'VÚB Generali', 'KLASIK bond', 'Guaranteed bond'),
+    (r'VÚB.*\|.*(MIX|SMART)', 'VÚB Generali', 'SMART innovative', 'Mixed'),
+    (r'VÚB.*\|.*PROFIT', 'VÚB Generali', 'PROFIT equity', 'Equity'),
+    (r'VÚB.*\|.*INDEX', 'VÚB Generali', 'INDEX', 'Index'),
+]
+
+
+def p2_reports(pdf_dir):
+    dated = {}
+    for year in range(int(START[:4]), dt.date.today().year + 1):
+        page = fetch(P2_ARCHIVE.format(year))
+        for m in re.finditer(r'<a[^>]*href="([^"]*\.pdf)"[^>]*>(.*?)</a>', page, re.S):
+            text = re.sub(r'\s+', ' ', re.sub('<[^>]+>', ' ', html.unescape(m.group(2)))).strip()
+            d = re.fullmatch(r'(\d\d)\.(\d\d)\.(\d{4})', text)
+            if not d or 'pocet' in m.group(1):
+                continue
+            u = m.group(1)
+            dated[f'{d[3]}-{d[2]}-{d[1]}'] = u if u.startswith('http') else 'https://adss.sk/' + u.lstrip('/')
+    return month_ends(dated)
+
+
+def p2_parse(path, unknown):
+    cols = None
+    out = []
+    for line in pdf_text(path).splitlines():
+        cols = header_columns(line) or cols
+        m = re.search(r'\s(0,\d{4,6})\s*€\s+([\d ]+,\d{2})\s*€(.*)$', line)
+        if not m:
+            continue
+        left = re.sub(r'\s+\d\d\.\d\d\.\d{4}$', '', line[:m.start()].rstrip())  # drop "dátum vzniku" column
+        parts = re.split(r'\s{2,}', left.strip())
+        if len(parts) < 2:
+            continue
+        company_raw, fund_raw = parts[0], ' '.join(parts[1:])
+        key = f'{company_raw} | {fund_raw}'
+        hit = next((f for f in P2_FUNDS if re.search(f[0], key)), None)
+        if hit is None:
+            unknown.add(key)
+            hit = (None, company_raw, fund_raw, 'Other')
+        tail = re.sub(r'^\s*0,\d+%\s+\d+,\d+%\s+0,\d+\s*', '', m.group(3))  # 2021–22 reports list fees before returns
+        ytd = re.match(r'\s*(-?\d+,\d+)%', tail)
+        out.append(dict(type='saving', company=hit[1], name=hit[2], sk=fund_raw, category=hit[3], price=num(m.group(1)),
+                        nav=num(m.group(2)), ytd=pct(ytd.group(1)) if ytd else None,
+                        official=official_returns(line, cols) if cols else None))
+    return out
+
+
+PILLARS = {
+    2: dict(reports=p2_reports, parse=p2_parse, min_funds=15,
+            source="ADSS – Asociácia dôchodkových správcovských spoločností (https://adss.sk/zhodnotenie-vo-fondoch), weekly reports 'Údaje o dôchodkových fondoch'"),
+    3: dict(reports=p3_reports, parse=p3_parse, min_funds=20,
+            source="ADDS – Asociácia doplnkových dôchodkových spoločností (https://adds.sk/zhodnotenie-fondov), weekly reports 'Údaje o doplnkových dôchodkových fondoch'"),
+}
+
+
+# ----------------------------------------------------------------------------- build
+def build(pillar, out_dir):
+    cfg = PILLARS[pillar]
+    os.makedirs(out_dir, exist_ok=True)
+    pdf_dir = os.environ.get("PDF_CACHE") or tempfile.mkdtemp(prefix=f"pillar{pillar}_pdf_")
+    pdf_dir = os.path.join(pdf_dir, f"pillar{pillar}")
+    os.makedirs(pdf_dir, exist_ok=True)
+
+    reports = cfg["reports"](pdf_dir)
+    funds, unknown, warnings = {}, set(), []
+    for d, u in reports:
+        p = os.path.join(pdf_dir, d + ".pdf")
+        if not os.path.exists(p) and not fetch(u, p):
+            sys.exit(f"ERROR: could not download {u}")
+        rows = cfg["parse"](p, unknown)
+        if not rows:
+            sys.exit(f"ERROR: no fund rows parsed from {u}")
+        for x in rows:
+            fid = f"{x['company']} – {x['name']}"
+            f = funds.setdefault(fid, dict(fund=fid, company=x['company'], name=x['name'], sk=x['sk'], type=x['type'],
+                                           category=x['category'], series=[], ytd={}, official=None))
+            if f['series'] and f['series'][-1][0] == d:
+                warnings.append(f"{d}: two rows map to {fid}")
+                continue
+            f['series'].append((d, x['price'], round(x['nav'])))
+            f['ytd'][d] = x['ytd']
+            f['official'] = x['official']
+            f['sk'] = x['sk']
+
+    last = reports[-1][0]
+    last_year = last[:4]
+    if len(reports) < 72 or len(funds) < cfg["min_funds"]:
+        sys.exit(f"ERROR: only {len(reports)} reports / {len(funds)} funds parsed - leaving data unchanged")
+
+    monthly, summary, annual = [], [], []
+    for f in sorted(funds.values(), key=lambda f: (f['type'], f['company'], f['name'])):
+        s = f['series']
+        p = [q[1] for q in s]
+        for i in range(1, len(p)):  # a jump this big between month ends usually means two funds were joined by mistake
+            if abs(p[i] / p[i - 1] - 1) > 0.2:
+                warnings.append(f"{f['fund']}: unit price moved {p[i] / p[i - 1] - 1:+.1%} from {s[i - 1][0]} to {s[i][0]}")
+        for d, pr, nv in s:
+            monthly.append(dict(date=d, fund=f['fund'], company=f['company'], type=f['type'], category=f['category'],
+                                price=pr, nav=nv, index=round(pr / p[0] * 100, 3)))
+        rets = [p[i] / p[i - 1] - 1 for i in range(1, len(p))]
+        vol = None
+        if len(rets) >= 12:
+            mu = sum(rets) / len(rets)
+            vol = round(math.sqrt(sum((q - mu) ** 2 for q in rets) / (len(rets) - 1)) * math.sqrt(12) * 100, 2)
+        pk, dd = p[0], 0
+        for v in p:
+            pk = max(pk, v); dd = min(dd, v / pk - 1)
+        yrs = (dt.date.fromisoformat(s[-1][0]) - dt.date.fromisoformat(s[0][0])).days / 365.25
+        cagr = round(((p[-1] / p[0]) ** (1 / yrs) - 1) * 100, 2) if yrs >= 1 else None
+        active = s[-1][0] == last
+        o = (f['official'] or {}) if active else {}
+        summary.append(dict(fund=f['fund'], company=f['company'], fund_name=f['name'], fund_name_sk=f['sk'], type=f['type'],
+                            category=f['category'], active='yes' if active else 'no (closed or merged)', price=p[-1], nav=s[-1][2],
+                            ytd=o.get('ytd'), r3m=o.get('3m'), r1y=o.get('1y'), r5y=o.get('5y'), r10y=o.get('10y'),
+                            since_inception=o.get('inception'), cagr_since_first=cagr, volatility=vol,
+                            max_drawdown=round(dd * 100, 2), first_month=s[0][0][:7], last_date=s[-1][0]))
+        first_year = s[0][0][:4]
+        prev_dec = None
+        for d, pr, nv in s:
+            if d[5:7] == '12' and d[:4] < last_year and f['ytd'].get(d) is not None:
+                y = d[:4]
+                partial = y == first_year and s[0][0][5:7] != '01'
+                annual.append(dict(fund=f['fund'], company=f['company'], type=f['type'], category=f['category'],
+                                   year=y, ret=f['ytd'][d], partial='yes' if partial else 'no'))
+                if prev_dec and abs((pr / prev_dec - 1) * 100 - f['ytd'][d]) > 1.5:  # sanity check of the parsed column
+                    warnings.append(f"{f['fund']} {y}: published YTD {f['ytd'][d]}% vs unit-price change {(pr / prev_dec - 1) * 100:.2f}%")
+            if d[5:7] == '12':
+                prev_dec = pr
+
+    meta = dict(source=cfg["source"], latest_report=last,
+                generated=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    for name, rows in (("monthly", monthly), ("summary", summary), ("annual", annual)):
+        json.dump(dict(meta, rows=rows), open(os.path.join(out_dir, name + ".json"), "w"), ensure_ascii=False, separators=(",", ":"))
+    rep = dict(pillar=pillar, latest_report=last, latest_url=reports[-1][1], months=len(reports), funds=len(funds),
+               unknown_funds=sorted(unknown), warnings=warnings)
+    json.dump(rep, open(os.path.join(out_dir, "report.json"), "w"), ensure_ascii=False, indent=1)
+    print(json.dumps(rep, ensure_ascii=False, indent=1))
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--pillar", type=int, choices=(2, 3), required=True)
+    ap.add_argument("out_dir")
+    a = ap.parse_args()
+    build(a.pillar, a.out_dir)
